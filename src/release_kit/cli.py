@@ -1,0 +1,190 @@
+"""Typer CLI: ``release-kit cut`` / ``release-kit notes`` / ``release-kit changelog prepend``."""
+
+from __future__ import annotations
+
+import json
+import sys
+from datetime import date
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from . import changelog, config, editor, git, github, notes
+
+app = typer.Typer(
+    add_completion=False,
+    no_args_is_help=True,
+    help="Personal release manager: preflight → LLM notes → review → tag → push → GitHub release.",
+)
+changelog_app = typer.Typer(no_args_is_help=True, help="Standalone CHANGELOG.md operations.")
+app.add_typer(changelog_app, name="changelog")
+
+
+def _progress_to_stderr(elapsed: int) -> None:
+    sys.stderr.write(f"\r    elapsed: {elapsed}s…  ")
+    sys.stderr.flush()
+
+
+def _err(msg: str) -> None:
+    typer.echo(f"error: {msg}", err=True)
+
+
+@app.command("cut")
+def cmd_cut(
+    level: Annotated[str, typer.Argument(help="patch | minor | major")],
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip the final confirm prompt")] = False,
+    no_changelog: Annotated[bool, typer.Option("--no-changelog", help="Skip CHANGELOG.md update")] = False,
+) -> None:
+    """Run the full release flow in the current repo."""
+    if level not in {"patch", "minor", "major"}:
+        _err(f"unknown bump level {level!r}; expected patch | minor | major")
+        raise typer.Exit(2)
+
+    try:
+        root = git.repo_root()
+    except git.GitError as exc:
+        _err(str(exc)); raise typer.Exit(1)
+
+    try:
+        cfg = config.load(root)
+    except config.ConfigError as exc:
+        _err(str(exc)); raise typer.Exit(1)
+
+    try:
+        git.preflight(root, required_cli=["gh", "git"])
+        plan = git.plan_bump(root, level)  # type: ignore[arg-type]
+        commits = git.collect_commits(root, plan.log_range)
+    except git.GitError as exc:
+        _err(str(exc)); raise typer.Exit(1)
+
+    typer.echo(f"==> Bumping {plan.current} → {plan.new} ({level})")
+    typer.echo(f"==> {git.commit_count(commits)} commits since {plan.previous_tag or '<root>'}")
+
+    model = cfg.litellm_model
+    typer.echo(
+        f"==> Drafting notes via {model} → LiteLLM proxy (pydantic-ai)…\n"
+        f"    Reasoning models can take 30–60s."
+    )
+    try:
+        drafted = notes.draft_notes(
+            version=plan.new,
+            previous_tag=plan.previous_tag,
+            commits=commits,
+            config=cfg,
+            on_progress=_progress_to_stderr,
+        )
+    except Exception as exc:  # noqa: BLE001 — surface any model/transport error
+        sys.stderr.write("\n")
+        _err(f"LLM call failed: {exc}")
+        raise typer.Exit(1)
+    sys.stderr.write("\n")
+
+    try:
+        final = editor.review(drafted, new_tag=plan.new_tag, previous_tag=plan.previous_tag)
+    except editor.EditorError as exc:
+        _err(str(exc)); raise typer.Exit(1)
+
+    typer.echo("\n===== TITLE =====")
+    typer.echo(final.title)
+    typer.echo("\n===== BODY =====")
+    typer.echo(final.body)
+    typer.echo("=================\n")
+
+    if not yes:
+        if not typer.confirm(f"Publish {plan.new_tag} with these notes?", default=False):
+            typer.echo("aborted")
+            raise typer.Exit(1)
+
+    # CHANGELOG.md — best effort. We update it BEFORE tagging so the change
+    # lands in the source tree (the consumer commits it themselves; we don't
+    # auto-commit to avoid surprising state mutations).
+    if not no_changelog and cfg.changelog_path:
+        changelog_path = root / cfg.changelog_path
+        try:
+            changelog.prepend(changelog_path, plan.new, final.body)
+            typer.echo(f"==> Updated {changelog_path.relative_to(root)} (commit it after the release).")
+        except ValueError as exc:
+            typer.echo(f"==> Skipping changelog update: {exc}")
+
+    try:
+        git.create_and_push_tag(root, plan.new_tag, message=final.title)
+    except git.GitError as exc:
+        _err(str(exc)); raise typer.Exit(1)
+
+    try:
+        github.create_release(
+            repo_root=root,
+            tag=plan.new_tag,
+            title=final.title,
+            body=final.body,
+            target="main",
+            verify_tag=False,
+        )
+    except github.GitHubError as exc:
+        _err(str(exc)); raise typer.Exit(1)
+
+    typer.echo(f"==> Done. Tag {plan.new_tag} pushed and release created.")
+
+
+@app.command("notes")
+def cmd_notes(
+    since: Annotated[str, typer.Option("--since", help="Previous tag (defaults to last_tag)")] = "",
+    version: Annotated[str, typer.Option("--version", help="Version label, e.g. 0.3.0")] = "",
+) -> None:
+    """Draft notes for HEAD vs ``--since``; print ``{title, body}`` JSON to stdout.
+
+    Useful for testing prompt changes without cutting a real release.
+    """
+    try:
+        root = git.repo_root()
+        cfg = config.load(root)
+    except (git.GitError, config.ConfigError) as exc:
+        _err(str(exc)); raise typer.Exit(1)
+
+    previous = since or git.last_tag(root)
+    log_range = f"{previous}..HEAD" if previous else "HEAD"
+    try:
+        commits = git.collect_commits(root, log_range)
+    except git.GitError as exc:
+        _err(str(exc)); raise typer.Exit(1)
+
+    if not version:
+        # Default: bump patch from the previous tag, just for prompting.
+        plan = git.plan_bump(root, "patch")
+        version = plan.new
+
+    try:
+        drafted = notes.draft_notes(
+            version=version, previous_tag=previous, commits=commits,
+            config=cfg, on_progress=_progress_to_stderr,
+        )
+    except Exception as exc:  # noqa: BLE001
+        sys.stderr.write("\n")
+        _err(f"LLM call failed: {exc}")
+        raise typer.Exit(1)
+    sys.stderr.write("\n")
+
+    json.dump(drafted.model_dump(), sys.stdout)
+    sys.stdout.write("\n")
+
+
+@changelog_app.command("prepend")
+def cmd_changelog_prepend(
+    version: Annotated[str, typer.Option("--version", help="Version, e.g. 0.3.0")],
+    body_file: Annotated[Path, typer.Option("--body-file", help="Markdown body of the section")],
+    path: Annotated[Path, typer.Option("--path", help="Changelog file")] = Path("CHANGELOG.md"),
+    when: Annotated[str, typer.Option("--date", help="Override release date (YYYY-MM-DD)")] = "",
+) -> None:
+    """Insert a new version section at the top of CHANGELOG.md."""
+    body = body_file.read_text(encoding="utf-8")
+    release_date = date.fromisoformat(when) if when else None
+    try:
+        changelog.prepend(path, version, body, release_date)
+    except ValueError as exc:
+        _err(str(exc)); raise typer.Exit(1)
+    typer.echo(f"==> Prepended {version} to {path}")
+
+
+if __name__ == "__main__":
+    app()
