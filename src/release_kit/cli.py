@@ -10,7 +10,7 @@ from typing import Annotated
 
 import typer
 
-from . import changelog, config, editor, git, github, notes
+from . import changelog, cliff, config, editor, git, github, notes
 
 app = typer.Typer(
     add_completion=False,
@@ -96,18 +96,27 @@ def cmd_cut(
             typer.echo("aborted")
             raise typer.Exit(1)
 
-    # CHANGELOG.md — best effort. We update it BEFORE tagging so the change
-    # lands in the source tree (the consumer commits it themselves; we don't
-    # auto-commit to avoid surprising state mutations).
+    # CHANGELOG.md — generated mechanically from git history via git-cliff.
+    # This is separate from the LLM-drafted release body (which becomes the
+    # GitHub release page). git-cliff reads commits between the previous tag
+    # and HEAD, groups them per cliff.toml, and prepends the section. We
+    # update BEFORE tagging so the change is part of the source tree at the
+    # moment of the tag; the consumer commits it themselves.
     if not no_changelog and cfg.changelog_path:
-        changelog_path = root / cfg.changelog_path
         try:
-            changelog.prepend(changelog_path, plan.new, final.body)
-            typer.echo(f"==> Updated {changelog_path.relative_to(root)} (commit it after the release).")
-        except ValueError as exc:
+            updated = cliff.update_changelog(
+                root, version=plan.new_tag, path=root / cfg.changelog_path
+            )
+            typer.echo(
+                f"==> Updated {updated.relative_to(root)} via git-cliff "
+                "(commit it after the release)."
+            )
+        except cliff.CliffError as exc:
             typer.echo(f"==> Skipping changelog update: {exc}")
 
     try:
+        if git.commit_release_changes(root, plan.new_tag):
+            typer.echo(f"==> Committed CHANGELOG + pushed (chore(release): {plan.new_tag}).")
         git.create_and_push_tag(root, plan.new_tag, message=final.title)
     except git.GitError as exc:
         _err(str(exc)); raise typer.Exit(1)

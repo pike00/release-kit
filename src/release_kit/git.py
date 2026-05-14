@@ -134,6 +134,35 @@ def commit_count(commits: str) -> int:
     return sum(1 for line in commits.splitlines() if line.startswith("- "))
 
 
+def commit_release_changes(root: Path, tag: str) -> bool:
+    """If the working tree has uncommitted changes, commit + push them.
+
+    Called between the CHANGELOG update and the tag so that the tagged commit
+    contains the changelog entry. Returns True if a commit was made.
+
+    Refuses if any dirty file is outside the allowlist (CHANGELOG.md,
+    pyproject.toml, uv.lock) — preflight required a clean tree, so anything
+    unexpected after our own mutations is the consumer's stray edit.
+    """
+    status = _run(["git", "status", "--porcelain"], cwd=root)
+    if not status:
+        return False
+
+    allowed = {"CHANGELOG.md", "pyproject.toml", "uv.lock"}
+    dirty = {line[3:].strip() for line in status.splitlines()}
+    unexpected = dirty - allowed
+    if unexpected:
+        raise GitError(
+            f"unexpected dirty files after CHANGELOG update: {sorted(unexpected)}. "
+            "release-kit only commits CHANGELOG.md / pyproject.toml / uv.lock."
+        )
+
+    _run(["git", "add", *sorted(dirty)], cwd=root)
+    _run(["git", "commit", "-m", f"chore(release): {tag}"], cwd=root)
+    _run(["git", "push", "origin", "HEAD"], cwd=root)
+    return True
+
+
 def create_and_push_tag(root: Path, tag: str, message: str) -> None:
     """Create an annotated tag and push it to ``origin``."""
     _run(["git", "tag", "-a", tag, "-m", message], cwd=root)
