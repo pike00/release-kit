@@ -92,6 +92,25 @@ def test_prepend_refuses_duplicate_version(tmp_path: Path) -> None:
         changelog.prepend(path, "0.1.0", "### Fixed\n- y\n")
 
 
+def test_prepend_unreleased_heading_at_eof_no_newline(tmp_path: Path) -> None:
+    """[Unreleased] line with no trailing newline — covers the len(existing) branch."""
+    path = tmp_path / "CHANGELOG.md"
+    # Deliberately omit trailing newline after [Unreleased]
+    path.write_bytes(b"# Changelog\n\n## [Unreleased]")
+    changelog.prepend(path, "0.1.0", "### Added\n- x\n", release_date=date(2026, 1, 1))
+    content = path.read_text(encoding="utf-8")
+    assert "## [0.1.0]" in content
+
+
+def test_prepend_title_at_eof_no_newline(tmp_path: Path) -> None:
+    """Top-level title with no trailing newline — covers the len(existing) branch."""
+    path = tmp_path / "CHANGELOG.md"
+    path.write_bytes(b"# Changelog")
+    changelog.prepend(path, "0.1.0", "### Added\n- x\n", release_date=date(2026, 1, 1))
+    content = path.read_text(encoding="utf-8")
+    assert "## [0.1.0]" in content
+
+
 def test_prepend_handles_file_without_header(tmp_path: Path) -> None:
     path = tmp_path / "CHANGELOG.md"
     path.write_text("just random text\n", encoding="utf-8")

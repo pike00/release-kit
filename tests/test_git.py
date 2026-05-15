@@ -115,6 +115,81 @@ def test_preflight_rejects_dirty_tree(tmp_git_repo: Path) -> None:
         gitmod.preflight(tmp_git_repo)
 
 
+def test_collect_commits_counts_only_bullet_lines(tmp_git_repo: Path) -> None:
+    make_tag(tmp_git_repo, "v0.1.0")
+    make_commit(tmp_git_repo, "feat: thing")
+    commits = gitmod.collect_commits(tmp_git_repo, "v0.1.0..HEAD")
+    # Body lines (non-bullets) should not inflate the count.
+    assert gitmod.commit_count(commits) == 1
+
+
+# --- commit_release_changes ---
+
+def test_commit_release_changes_no_dirty_files(tmp_git_repo: Path) -> None:
+    result = gitmod.commit_release_changes(tmp_git_repo, "v0.3.0")
+    assert result is False
+
+
+def test_commit_release_changes_allowed_files(tmp_git_repo: Path) -> None:
+    (tmp_git_repo / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+
+    calls: list[list[str]] = []
+
+    def fake_run(args: list[str], cwd: Path) -> str:
+        calls.append(args)
+        if args[:2] == ["git", "status"]:
+            return "M  CHANGELOG.md"
+        return ""
+
+    import release_kit.git as gitmod_mod
+    original = gitmod_mod._run
+    gitmod_mod._run = fake_run  # type: ignore[assignment]
+    try:
+        result = gitmod.commit_release_changes(tmp_git_repo, "v0.3.0")
+    finally:
+        gitmod_mod._run = original
+    assert result is True
+    # add + commit + push were called
+    assert any(args[:2] == ["git", "add"] for args in calls)
+    assert any("commit" in args for args in calls)
+    assert any("push" in args for args in calls)
+
+
+def test_commit_release_changes_unexpected_files_raises(
+    tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_run(args: list[str], cwd: Path) -> str:
+        if args[:2] == ["git", "status"]:
+            return "M  secret.py"
+        return ""
+
+    monkeypatch.setattr(gitmod, "_run", fake_run)
+    with pytest.raises(gitmod.GitError, match="unexpected dirty files"):
+        gitmod.commit_release_changes(tmp_git_repo, "v0.3.0")
+
+
+# --- create_and_push_tag ---
+
+def test_create_and_push_tag(tmp_git_repo: Path) -> None:
+    """create_and_push_tag via monkeypatched _run — avoids needing a real remote."""
+    calls: list[list[str]] = []
+
+    def fake_run(args: list[str], cwd: Path) -> str:
+        calls.append(args)
+        return ""
+
+    import release_kit.git as gitmod_mod
+    original = gitmod_mod._run
+    gitmod_mod._run = fake_run  # type: ignore[assignment]
+    try:
+        gitmod.create_and_push_tag(tmp_git_repo, "v0.3.0", "chore(release): v0.3.0")
+    finally:
+        gitmod_mod._run = original
+
+    assert any(args[:3] == ["git", "tag", "-a"] for args in calls)
+    assert any("push" in args and "v0.3.0" in args for args in calls)
+
+
 def test_preflight_missing_cli(tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Force preflight past the branch + cleanliness + sync checks by stubbing
     # the remote-sync portion. Easiest: rename PATH so `definitely-not-a-cli`

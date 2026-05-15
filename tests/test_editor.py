@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import shutil
+import subprocess
+from pathlib import Path
+from unittest.mock import MagicMock
+
 import pytest
 
 from release_kit import editor
@@ -52,3 +57,88 @@ def test_parse_empty_title_raises() -> None:
 def test_parse_empty_body_raises() -> None:
     with pytest.raises(editor.EditorError, match="body is empty"):
         editor._parse("v0.3.0\n\n---\n\n\n")
+
+
+# --- _resolve_editor ---
+
+def test_resolve_editor_uses_visual(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VISUAL", "code --wait")
+    assert editor._resolve_editor() == "code --wait"
+
+
+def test_resolve_editor_uses_editor_when_no_visual(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("VISUAL", raising=False)
+    monkeypatch.setenv("EDITOR", "emacs")
+    assert editor._resolve_editor() == "emacs"
+
+
+def test_resolve_editor_falls_back_to_nano(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("VISUAL", raising=False)
+    monkeypatch.delenv("EDITOR", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/nano" if name == "nano" else None)
+    assert editor._resolve_editor() == "nano"
+
+
+def test_resolve_editor_raises_when_none_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("VISUAL", raising=False)
+    monkeypatch.delenv("EDITOR", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    with pytest.raises(editor.EditorError, match="no editor found"):
+        editor._resolve_editor()
+
+
+# --- review ---
+
+def _make_notes() -> ReleaseNotes:
+    return ReleaseNotes(title="v0.3.0 — adds X", body="### Added\n- X\n")
+
+
+def test_review_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EDITOR", "true")  # `true` always exits 0
+
+    edited_content = "v0.3.0 — edited\n\n---\n\n### Fixed\n- y\n"
+
+    proc = MagicMock()
+    proc.returncode = 0
+
+    def fake_run(cmd: list[str], **kwargs: object) -> MagicMock:
+        # Write edited content into the temp file that review() created.
+        Path(cmd[1]).write_text(edited_content, encoding="utf-8")
+        return proc
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    result = editor.review(_make_notes(), new_tag="v0.3.0", previous_tag="v0.2.0")
+    assert result.title == "v0.3.0 — edited"
+    assert "### Fixed" in result.body
+
+
+def test_review_editor_nonzero_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EDITOR", "false")
+
+    proc = MagicMock()
+    proc.returncode = 1
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: proc)
+    with pytest.raises(editor.EditorError, match="editor exited with status 1"):
+        editor.review(_make_notes(), new_tag="v0.3.0", previous_tag=None)
+
+
+def test_review_cleans_up_temp_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Temp file must be deleted even after successful edit."""
+    monkeypatch.setenv("EDITOR", "true")
+    captured: list[Path] = []
+
+    edited = "v0.3.0 — ok\n\n---\n\n### Added\n- thing\n"
+
+    def fake_run(cmd: list[str], **kwargs: object) -> MagicMock:
+        p = Path(cmd[1])
+        captured.append(p)
+        p.write_text(edited, encoding="utf-8")
+        m = MagicMock()
+        m.returncode = 0
+        return m
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    editor.review(_make_notes(), new_tag="v0.3.0", previous_tag="v0.2.0")
+    assert captured and not captured[0].exists()
