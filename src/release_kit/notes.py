@@ -49,10 +49,13 @@ Body rules (GitHub-flavored markdown):
     a brief migration note inline.
   - Reference user-visible function / CLI flag names in `code` formatting.
   - Do not invent features that are not supported by the commit log.
+{install_block}{extra_block}"""
+
+_INSTALL_BLOCK_TEMPLATE = """\
   - End the body with an "**Install**" heading followed by a single fenced
     bash block:
         {install_command}
-{extra_block}"""
+"""
 
 _DEFAULT_VOICE = (
     "precise, factual, no marketing language, no emoji, no exclamation points. "
@@ -83,16 +86,22 @@ def render_system_prompt(config: ProjectConfig, version: str) -> str:
     """Build the system prompt by interpolating per-project fields."""
     desc = config.project_description.strip()
     description_clause = f" — {desc}" if desc else ""
-    install_command = config.install_command_template.format(version=version)
     voice = config.voice_notes.strip() or _DEFAULT_VOICE
     extra = config.extra_instructions.strip()
     extra_block = f"\n\nAdditional instructions:\n{extra}\n" if extra else ""
+
+    if config.install_command_template:
+        install_block = _INSTALL_BLOCK_TEMPLATE.format(
+            install_command=config.install_command_template.format(version=version)
+        )
+    else:
+        install_block = ""
 
     return _SYSTEM_PROMPT_TEMPLATE.format(
         project_name=config.project_name,
         description_clause=description_clause,
         voice_notes=voice,
-        install_command=install_command,
+        install_block=install_block,
         extra_block=extra_block,
     )
 

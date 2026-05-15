@@ -1,0 +1,9 @@
+[release-kit]
+project_name = "release-kit"
+project_description = "Personal release manager: preflight + git-cliff CHANGELOG + LLM-drafted GH release notes + tag + push."
+litellm_model = "deepseek-v4-pro-cloud"
+reasoning_effort = "low"
+changelog_path = "CHANGELOG.md"
+branch = "main"
+# install_command_template omitted — release-kit dogfoods its own flow and is
+# installed via editable uv tool install for now (not on PyPI yet).

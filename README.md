@@ -21,25 +21,26 @@ Requires Python 3.14+ (uv installs automatically).
 
 ## Per-project config
 
-Add a `[tool.release-kit]` block to the consumer repo's `pyproject.toml`:
+Config can live in either of two files (release-kit.toml wins if both exist):
+
+**Option 1 — `release-kit.toml` at repo root** (recommended; works for any repo, Python or not):
 
 ```toml
-[tool.release-kit]
-# Required: the install command shown in the release notes' "Install" block.
-install_command_template = "uv tool install drape=={version}"
+[release-kit]
+project_name = "docket"
+project_description = "Project task tracker for the homelab"
+branch = "master"
 
-# Optional — defaults pulled from [project] if absent.
-project_name = "drape"
-project_description = "Mask secrets in .env / SOPS / YAML / JSON / TOML files for safe LLM inspection"
+# Optional — omit for self-hosted services that aren't externally installable.
+# When present, must contain the literal "{version}" placeholder; the release
+# notes will include an Install heading + fenced bash block.
+# install_command_template = "uv tool install drape=={version}"
 
 # Optional voice / tone notes appended to the system prompt.
 voice_notes = "precise, factual, no marketing language, no emoji, no exclamation points"
 
 # Optional freeform instructions appended after the body rules.
-extra_instructions = """
-Always mention the security-advisory format used in CHANGELOG.md when a fix
-addresses a CVE-like issue.
-"""
+# extra_instructions = "..."
 
 # Optional model overrides.
 litellm_model = "deepseek-v4-pro-cloud"
@@ -47,10 +48,41 @@ reasoning_effort = "low"           # low | medium | high
 
 # Set to "" to skip CHANGELOG management.
 changelog_path = "CHANGELOG.md"
+```
 
-# Release branch — preflight enforces "currently on this branch" and the
-# GH release is targeted at it. Default "main".
+**Option 2 — `[tool.release-kit]` in `pyproject.toml`** (Python repos):
+
+```toml
+[tool.release-kit]
+install_command_template = "uv tool install drape=={version}"
+# project_name / project_description fall back to [project].name / .description
+voice_notes = "..."
+litellm_model = "deepseek-v4-pro-cloud"
+reasoning_effort = "low"
+changelog_path = "CHANGELOG.md"
 branch = "main"
+```
+
+### `release-kit doctor`
+
+Run inside any consumer repo to verify setup without mutating state:
+
+```
+release-kit doctor — repo readiness check
+
+  repo root:       /home/will/projects/docket
+  config file:     /home/will/projects/docket/release-kit.toml
+  project_name:    docket
+  branch:          master
+  litellm_model:   deepseek-v4-pro-cloud
+  changelog_path:  CHANGELOG.md
+  install command: <none — Install section will be omitted>
+  cliff.toml:      /home/will/projects/docket/cliff.toml
+
+  CLI availability:
+    ✓ git, gh, git-cliff (via uvx), uvx
+
+✓ release-kit setup looks good.
 ```
 
 ## Environment
@@ -68,7 +100,8 @@ HOMELAB_REPO         # default: ~/Documents/Homelab
 ```
 release-kit cut {patch|minor|major}      # full flow
 release-kit notes --since <tag>          # just draft notes, print JSON
-release-kit changelog prepend ...        # standalone changelog update
+release-kit doctor                       # verify config + tools (non-mutating)
+release-kit changelog prepend ...        # standalone changelog update (legacy)
 ```
 
 ## What it does
@@ -87,13 +120,23 @@ release-kit changelog prepend ...        # standalone changelog update
 
 If the consumer repo has no `cliff.toml`, the CHANGELOG step prints a hint and is skipped — the rest of the flow still works.
 
-## Shared just template
+## Shared just + cliff templates
 
-Consumers typically import the shared recipe set at `/home/will/projects/_templates/release.just`:
+Two shared files live in `/home/will/projects/_templates/`:
 
-```just
-# In the consumer's main justfile:
-import 'release.just'
+- `release.just` — `release`/`release-yes`/`changelog-backfill`/`changelog-preview`/`notes-dry-run` recipes
+- `cliff.toml` — `git-cliff` config used to generate `CHANGELOG.md`
+
+Each consumer repo symlinks them in:
+
+```bash
+cd ~/projects/<repo>
+ln -s ../_templates/cliff.toml cliff.toml
+ln -s ../_templates/release.just release.just
 ```
 
-The shared file provides `release LEVEL`, `release-yes LEVEL`, `changelog-backfill`, `changelog-preview`, and `notes-dry-run`. `publish` and `bump` live in each consumer's justfile because they vary per repo (image name, Dockerfile path, deploy target).
+The consumer's `justfile` then does `import 'release.just'` (just follows the symlink). git-cliff also follows the symlink for `cliff.toml`.
+
+If a symlink is missing (e.g. fresh clone on another machine), `release-kit` falls back to `~/projects/_templates/cliff.toml` directly via `--config`. Override the templates dir with `RELEASE_KIT_TEMPLATES_DIR=/path`.
+
+`build`, `deploy`, and `ship` live in each consumer's main justfile because they vary per repo (image name, Dockerfile path, deploy target).

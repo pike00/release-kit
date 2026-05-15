@@ -195,5 +195,71 @@ def cmd_changelog_prepend(
     typer.echo(f"==> Prepended {version} to {path}")
 
 
+@app.command("doctor")
+def cmd_doctor() -> None:
+    """Smoke-test the current repo's release-kit setup. Non-mutating.
+
+    Reports config source, branch, model, install command (if any), the
+    cliff.toml location, and whether required CLIs are available. Exits 0
+    if everything is wired up; non-zero with a clear message otherwise.
+    """
+    import shutil  # local import, doctor is a rare path
+
+    from . import cliff
+
+    typer.echo("release-kit doctor — repo readiness check\n")
+
+    try:
+        root = git.repo_root()
+    except git.GitError as exc:
+        _err(str(exc)); raise typer.Exit(1)
+    typer.echo(f"  repo root:       {root}")
+
+    try:
+        cfg = config.load(root)
+    except config.ConfigError as exc:
+        _err(f"config: {exc}")
+        raise typer.Exit(1)
+    typer.echo(f"  config file:     {cfg.source_file or '<unknown>'}")
+    typer.echo(f"  project_name:    {cfg.project_name}")
+    typer.echo(f"  branch:          {cfg.branch}")
+    typer.echo(f"  litellm_model:   {cfg.litellm_model}")
+    typer.echo(f"  changelog_path:  {cfg.changelog_path}")
+    typer.echo(
+        f"  install command: "
+        f"{cfg.install_command_template or '<none — Install section will be omitted>'}"
+    )
+
+    try:
+        cliff_cfg = cliff.resolve_config(root)
+        typer.echo(f"  cliff.toml:      {cliff_cfg}")
+    except cliff.CliffError as exc:
+        _err(f"cliff: {exc}")
+        raise typer.Exit(1)
+
+    typer.echo("\n  CLI availability:")
+    issues = 0
+    for tool in ("git", "gh", "git-cliff", "uvx"):
+        path = shutil.which(tool)
+        if path:
+            typer.echo(f"    ✓ {tool:<10} {path}")
+        elif tool in ("git-cliff",) and shutil.which("uvx"):
+            typer.echo(f"    ✓ {tool:<10} (via uvx git-cliff@latest)")
+        elif tool == "uvx":
+            # uvx is only required as a git-cliff fallback; skip the warning
+            # if a real git-cliff is on PATH.
+            if not shutil.which("git-cliff"):
+                typer.echo(f"    ✗ {tool:<10} not on PATH (and no git-cliff either)")
+                issues += 1
+        else:
+            typer.echo(f"    ✗ {tool:<10} not on PATH")
+            issues += 1
+
+    if issues:
+        typer.echo(f"\n✗ {issues} missing tool(s).", err=True)
+        raise typer.Exit(1)
+    typer.echo("\n✓ release-kit setup looks good.")
+
+
 if __name__ == "__main__":
     app()

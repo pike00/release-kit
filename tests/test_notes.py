@@ -48,6 +48,19 @@ def test_render_system_prompt_uses_default_voice_when_empty() -> None:
     assert "precise, factual" in prompt
 
 
+def test_render_system_prompt_omits_install_when_not_configured() -> None:
+    """Service repos (no install_command_template) get no Install heading."""
+    cfg = ProjectConfig(
+        project_name="docket",
+        project_description="Project tracker",
+        install_command_template=None,
+    )
+    prompt = notes.render_system_prompt(cfg, "0.3.0")
+    assert "docket" in prompt
+    assert "Install" not in prompt
+    assert "fenced" not in prompt
+
+
 def test_draft_notes_uses_agent_and_progress(monkeypatch: pytest.MonkeyPatch,
                                               config: ProjectConfig) -> None:
     """draft_notes should build an agent, call run_sync, and feed progress ticks."""
