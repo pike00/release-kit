@@ -16,22 +16,15 @@
 # main justfile.
 
 # Cut a new release: bump LEVEL (patch|minor|major), update CHANGELOG.md via
-# git-cliff, draft GH release notes via LiteLLM (deepseek-v4-pro-cloud),
-# review in $EDITOR, tag, push, create GH release.
-release level:
-    @release-kit cut {{level}}
+# git-cliff, draft GH release notes via LLM, review in $EDITOR, tag, push,
+# create GH release. Extra flags are forwarded to release-kit cut (e.g. --yes,
+# --no-changelog).
+release level *args:
+    @release-kit cut {{level}} {{args}}
 
 # Alias for `release`.
-tag level:
-    @just release {{level}}
-
-# Same as `release` but skip the final confirm prompt (scripted use).
-release-yes level:
-    @release-kit cut {{level}} --yes
-
-# Alias for `release-yes`.
-tag-yes level:
-    @just release-yes {{level}}
+tag level *args:
+    @release-kit cut {{level}} {{args}}
 
 # Regenerate CHANGELOG.md from scratch from git history. Destructive — overwrites
 # the existing file. Use after authoring `cliff.toml` for the first time.
