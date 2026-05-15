@@ -1,8 +1,15 @@
 # release-kit
 
 Personal release manager. Cuts releases from the current git repo: preflight,
-LLM-drafted notes via the homelab LiteLLM proxy (pydantic-ai), `$EDITOR`
-review, tag, push, `gh release create`, optional CHANGELOG.md prepend.
+mechanical `CHANGELOG.md` update via [`git-cliff`](https://git-cliff.org/),
+LLM-drafted GH release narrative via the homelab LiteLLM proxy (pydantic-ai),
+`$EDITOR` review, commit, tag, push, `gh release create`.
+
+The two surfaces serve different readers:
+- **`CHANGELOG.md`** — mechanical, commits → grouped sections per `cliff.toml`,
+  lives in the repo for anyone browsing the source.
+- **GH release body** — editorial, written from the same commit range, lives
+  on the GitHub release page for anyone watching the project.
 
 ## Install
 
@@ -64,11 +71,25 @@ release-kit changelog prepend ...        # standalone changelog update
 
 `release-kit cut patch` in a consumer repo:
 
-1. Preflight: on `main`, clean tree, in sync with `origin/main`, required CLIs present.
+1. Preflight: on `main` (or `master`), clean tree, in sync with `origin`, required CLIs present.
 2. Compute next version by bumping the latest semver tag.
 3. Collect `git log --no-merges` since the last tag.
 4. Draft `{title, body}` via pydantic-ai → LiteLLM proxy.
 5. Open `$EDITOR` for review.
-6. Optionally prepend a new section to `CHANGELOG.md` (Keep-a-Changelog format).
-7. Create + push the annotated tag.
-8. `gh release create` with the edited body.
+6. Update `CHANGELOG.md` by shelling out to `git-cliff --tag <new-tag> --unreleased --prepend CHANGELOG.md`. The mechanical, commit-derived section is prepended under `[Unreleased]`. Requires the consumer repo to ship a `cliff.toml` (template at `/home/will/projects/_templates/cliff.toml`).
+7. Commit `CHANGELOG.md` (and `pyproject.toml` / `uv.lock` if also dirty) as `chore(release): vX.Y.Z`, then push.
+8. Create the annotated tag and push it.
+9. `gh release create` with the edited body.
+
+If the consumer repo has no `cliff.toml`, the CHANGELOG step prints a hint and is skipped — the rest of the flow still works.
+
+## Shared just template
+
+Consumers typically import the shared recipe set at `/home/will/projects/_templates/release.just`:
+
+```just
+# In the consumer's main justfile:
+import 'release.just'
+```
+
+The shared file provides `release LEVEL`, `release-yes LEVEL`, `changelog-backfill`, `changelog-preview`, and `notes-dry-run`. `publish` and `bump` live in each consumer's justfile because they vary per repo (image name, Dockerfile path, deploy target).
