@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import date
 from pathlib import Path
@@ -15,7 +16,7 @@ from . import changelog, cliff, config, editor, git, github, notes
 app = typer.Typer(
     add_completion=False,
     no_args_is_help=True,
-    help="Personal release manager: preflight → LLM notes → review → tag → push → GitHub release.",
+    help="Release manager: preflight → LLM-drafted notes → review → tag → push → GitHub release.",
 )
 changelog_app = typer.Typer(no_args_is_help=True, help="Standalone CHANGELOG.md operations.")
 app.add_typer(changelog_app, name="changelog")
@@ -34,7 +35,9 @@ def _err(msg: str) -> None:
 def cmd_cut(
     level: Annotated[str, typer.Argument(help="patch | minor | major")],
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip the final confirm prompt")] = False,
-    no_changelog: Annotated[bool, typer.Option("--no-changelog", help="Skip CHANGELOG.md update")] = False,
+    no_changelog: Annotated[
+        bool, typer.Option("--no-changelog", help="Skip CHANGELOG.md update")
+    ] = False,
 ) -> None:
     """Run the full release flow in the current repo."""
     if level not in {"patch", "minor", "major"}:
@@ -61,9 +64,9 @@ def cmd_cut(
     typer.echo(f"==> Bumping {plan.current} → {plan.new} ({level})")
     typer.echo(f"==> {git.commit_count(commits)} commits since {plan.previous_tag or '<root>'}")
 
-    model = cfg.litellm_model
+    model = cfg.model
     typer.echo(
-        f"==> Drafting notes via {model} → LiteLLM proxy (pydantic-ai)…\n"
+        f"==> Drafting notes via {model} (pydantic-ai)…\n"
         f"    Reasoning models can take 30–60s."
     )
     try:
@@ -223,7 +226,14 @@ def cmd_doctor() -> None:
     typer.echo(f"  config file:     {cfg.source_file or '<unknown>'}")
     typer.echo(f"  project_name:    {cfg.project_name}")
     typer.echo(f"  branch:          {cfg.branch}")
-    typer.echo(f"  litellm_model:   {cfg.litellm_model}")
+    typer.echo(f"  model:           {cfg.model}")
+    base_url_display = (
+        cfg.base_url
+        or os.environ.get("OPENAI_BASE_URL")
+        or os.environ.get("LITELLM_URL")
+        or "<SDK default — https://api.openai.com/v1>"
+    )
+    typer.echo(f"  base_url:        {base_url_display}")
     typer.echo(f"  changelog_path:  {cfg.changelog_path}")
     typer.echo(
         f"  install command: "

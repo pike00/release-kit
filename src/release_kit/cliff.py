@@ -11,21 +11,20 @@ Requires `git-cliff` to be reachable as a CLI. We try, in order:
 
 Config search order for ``cliff.toml``:
   1. ``<repo_root>/cliff.toml``
-  2. ``$RELEASE_KIT_TEMPLATES_DIR/cliff.toml``
-  3. ``~/projects/_templates/cliff.toml`` (the shared template location)
+  2. ``$RELEASE_KIT_TEMPLATES_DIR/cliff.toml`` (if env var is set)
+  3. Bundled package data ``release_kit/templates/cliff.toml``
 
-When the fallback is used, we pass ``--config <abs-path>`` so git-cliff
+When a fallback is used, we pass ``--config <abs-path>`` so git-cliff
 finds it even though it isn't in the repo.
 """
 
 from __future__ import annotations
 
+import importlib.resources
 import os
 import shutil
 import subprocess
 from pathlib import Path
-
-_DEFAULT_TEMPLATES_DIR = Path("/home/will/projects/_templates")
 
 
 class CliffError(Exception):
@@ -43,30 +42,44 @@ def _resolve_cmd() -> list[str]:
     )
 
 
-def _shared_templates_dir() -> Path:
-    """Return the directory holding shared templates (cliff.toml, release.just)."""
-    override = os.environ.get("RELEASE_KIT_TEMPLATES_DIR")
-    return Path(override).expanduser() if override else _DEFAULT_TEMPLATES_DIR
+def _bundled_config() -> Path:
+    """Return the cliff.toml bundled with release-kit as package data."""
+    ref = importlib.resources.files("release_kit").joinpath("templates").joinpath("cliff.toml")
+    return Path(str(ref))
 
 
 def resolve_config(repo_root: Path) -> Path:
-    """Return the cliff.toml path to use, falling back to shared template.
+    """Return the cliff.toml path to use, preferring repo-local over bundled.
 
-    Raises ``CliffError`` if no cliff.toml is found in the repo OR the shared
-    templates directory. The caller passes the result via ``--config`` to
-    git-cliff so the fallback works without a repo-local file.
+    Search order:
+      1. ``<repo_root>/cliff.toml``
+      2. ``$RELEASE_KIT_TEMPLATES_DIR/cliff.toml`` (explicit override; error if missing)
+      3. Bundled package data (always present after install)
+
+    The caller passes the result via ``--config`` to git-cliff so fallbacks work
+    without a repo-local file.
     """
     local = repo_root / "cliff.toml"
     if local.exists():
         return local
 
-    shared = _shared_templates_dir() / "cliff.toml"
-    if shared.exists():
-        return shared
+    override = os.environ.get("RELEASE_KIT_TEMPLATES_DIR")
+    if override:
+        shared = Path(override).expanduser() / "cliff.toml"
+        if shared.exists():
+            return shared
+        raise CliffError(
+            f"no cliff.toml at {shared}. "
+            "RELEASE_KIT_TEMPLATES_DIR is set but contains no cliff.toml."
+        )
+
+    bundled = _bundled_config()
+    if bundled.exists():
+        return bundled
 
     raise CliffError(
-        f"no cliff.toml at {local} and no shared template at {shared}. "
-        f"Symlink one in: ln -s {shared} {local}"
+        f"no cliff.toml at {local}. "
+        "Symlink one in or set RELEASE_KIT_TEMPLATES_DIR."
     )
 
 

@@ -83,7 +83,9 @@ def test_preflight_rejects_non_main(tmp_git_repo: Path) -> None:
         gitmod.preflight(tmp_git_repo)
 
 
-def test_preflight_honors_custom_branch(tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_preflight_honors_custom_branch(
+    tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """preflight with branch='master' should reject 'main' and accept 'master'."""
     def fake_run(args: list[str], cwd: Path) -> str:
         if args[:3] == ["git", "rev-parse", "--abbrev-ref"]:

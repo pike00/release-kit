@@ -24,7 +24,8 @@ description = "Mask secrets"
 install_command_template = "uv tool install drape=={version}"
 voice_notes = "terse"
 extra_instructions = "no emoji"
-litellm_model = "deepseek-v4-pro-cloud"
+model = "gpt-4o"
+base_url = "http://localhost:4000"
 reasoning_effort = "medium"
 changelog_path = "CHANGES.md"
 branch = "master"
@@ -35,6 +36,8 @@ branch = "master"
     assert cfg.install_command_template == "uv tool install drape=={version}"
     assert cfg.voice_notes == "terse"
     assert cfg.extra_instructions == "no emoji"
+    assert cfg.model == "gpt-4o"
+    assert cfg.base_url == "http://localhost:4000"
     assert cfg.reasoning_effort == "medium"
     assert cfg.changelog_path == "CHANGES.md"
     assert cfg.branch == "master"
@@ -53,10 +56,24 @@ install_command_template = "uv tool install drape=={version}"
     cfg = config.load(tmp_path)
     assert cfg.project_name == "drape"
     assert cfg.project_description == "from project block"
-    assert cfg.litellm_model == "deepseek-v4-pro-cloud"
+    assert cfg.model == "gpt-4o-mini"
+    assert cfg.base_url == ""
     assert cfg.reasoning_effort == "low"
     assert cfg.changelog_path == "CHANGELOG.md"
     assert cfg.branch == "main"
+
+
+def test_pyproject_litellm_model_back_compat(tmp_path: Path) -> None:
+    """Legacy litellm_model key in pyproject.toml still loads correctly."""
+    write(tmp_path / "pyproject.toml", """\
+[project]
+name = "drape"
+
+[tool.release-kit]
+litellm_model = "deepseek/deepseek-chat"
+""")
+    cfg = config.load(tmp_path)
+    assert cfg.model == "deepseek/deepseek-chat"
 
 
 def test_pyproject_missing_tool_block_raises(tmp_path: Path) -> None:
@@ -86,15 +103,27 @@ def test_load_release_kit_toml(tmp_path: Path) -> None:
 project_name = "docket"
 project_description = "Project task tracker"
 branch = "master"
-litellm_model = "deepseek-v4-pro-cloud"
+model = "gpt-4o"
 reasoning_effort = "low"
 """)
     cfg = config.load(tmp_path)
     assert cfg.project_name == "docket"
     assert cfg.project_description == "Project task tracker"
     assert cfg.branch == "master"
+    assert cfg.model == "gpt-4o"
     assert cfg.install_command_template is None  # optional, omitted
     assert cfg.source_file == tmp_path / "release-kit.toml"
+
+
+def test_release_kit_toml_litellm_model_back_compat(tmp_path: Path) -> None:
+    """Legacy litellm_model key in release-kit.toml still loads correctly."""
+    write(tmp_path / "release-kit.toml", """\
+[release-kit]
+project_name = "docket"
+litellm_model = "deepseek/deepseek-chat"
+""")
+    cfg = config.load(tmp_path)
+    assert cfg.model == "deepseek/deepseek-chat"
 
 
 def test_release_kit_toml_takes_precedence_over_pyproject(tmp_path: Path) -> None:

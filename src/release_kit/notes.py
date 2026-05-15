@@ -106,12 +106,30 @@ def render_system_prompt(config: ProjectConfig, version: str) -> str:
     )
 
 
+def _resolve_base_url(config: ProjectConfig) -> str | None:
+    """Return the resolved API base URL, or None to use the SDK default."""
+    raw: str | None = config.base_url or None
+    if raw is None:
+        for var in ("OPENAI_BASE_URL", "LITELLM_URL"):
+            if val := os.environ.get(var):
+                raw = val
+                break
+    if raw is None:
+        return None
+    raw = raw.rstrip("/")
+    if not raw.endswith("/v1"):
+        raw = f"{raw}/v1"
+    return raw
+
+
 def _build_agent(config: ProjectConfig, system_prompt: str) -> Agent[None, ReleaseNotes]:
-    base_url = os.environ.get("LITELLM_URL", "http://127.0.0.1:4000").rstrip("/")
-    if not base_url.endswith("/v1"):
-        base_url = f"{base_url}/v1"
-    model_name = os.environ.get("LITELLM_MODEL") or config.litellm_model
-    api_key = secrets.get_litellm_key()
+    base_url = _resolve_base_url(config)
+    model_name = (
+        os.environ.get("OPENAI_MODEL")
+        or os.environ.get("LITELLM_MODEL")
+        or config.model
+    )
+    api_key = secrets.get_api_key()
 
     model = OpenAIChatModel(
         model_name,

@@ -38,7 +38,22 @@ class ProjectConfig(BaseModel):
     )
     voice_notes: str = ""
     extra_instructions: str = ""
-    litellm_model: str = "deepseek-v4-pro-cloud"
+    model: str = Field(
+        default="gpt-4o-mini",
+        description=(
+            "Model name passed to the OpenAI-compatible endpoint. "
+            "Any model string your provider accepts (e.g. gpt-4o, deepseek/deepseek-chat, "
+            "a LiteLLM alias). Overridable via OPENAI_MODEL env var."
+        ),
+    )
+    base_url: str = Field(
+        default="",
+        description=(
+            "OpenAI-compatible API base URL. Empty means use the OPENAI_BASE_URL env var "
+            "or the SDK default (https://api.openai.com/v1). "
+            "Example: http://localhost:4000 for a local LiteLLM proxy."
+        ),
+    )
     reasoning_effort: ReasoningEffort = "low"
     changelog_path: str = "CHANGELOG.md"
     branch: str = "main"
@@ -78,7 +93,8 @@ def _from_release_kit_toml(path: Path) -> ProjectConfig:
         install_command_template=cfg.get("install_command_template"),
         voice_notes=cfg.get("voice_notes", ""),
         extra_instructions=cfg.get("extra_instructions", ""),
-        litellm_model=cfg.get("litellm_model", "deepseek-v4-pro-cloud"),
+        model=cfg.get("model") or cfg.get("litellm_model", "gpt-4o-mini"),
+        base_url=cfg.get("base_url", ""),
         reasoning_effort=cfg.get("reasoning_effort", "low"),
         changelog_path=cfg.get("changelog_path", "CHANGELOG.md"),
         branch=cfg.get("branch", "main"),
@@ -106,7 +122,8 @@ def _from_pyproject(path: Path) -> ProjectConfig:
         install_command_template=tool_cfg.get("install_command_template"),
         voice_notes=tool_cfg.get("voice_notes", ""),
         extra_instructions=tool_cfg.get("extra_instructions", ""),
-        litellm_model=tool_cfg.get("litellm_model", "deepseek-v4-pro-cloud"),
+        model=tool_cfg.get("model") or tool_cfg.get("litellm_model", "gpt-4o-mini"),
+        base_url=tool_cfg.get("base_url", ""),
         reasoning_effort=tool_cfg.get("reasoning_effort", "low"),
         changelog_path=tool_cfg.get("changelog_path", "CHANGELOG.md"),
         branch=tool_cfg.get("branch", "main"),
