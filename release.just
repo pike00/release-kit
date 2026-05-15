@@ -40,3 +40,12 @@ changelog-preview:
 # {title, body} JSON to stdout. Useful for prompt iteration.
 notes-dry-run:
     @release-kit draft
+
+# Save a draft to release-notes.json for later use with `release-from-draft`.
+notes-draft:
+    @release-kit draft --output release-notes.json
+
+# Cut a release using a pre-saved draft (release-notes.json). Skips the LLM call.
+# Run `notes-draft` first, then optionally edit release-notes.json, then run this.
+release-from-draft level *args:
+    @release-kit release {{level}} --notes-file release-notes.json {{args}}

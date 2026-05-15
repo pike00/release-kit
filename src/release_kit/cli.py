@@ -40,6 +40,10 @@ def cmd_release(
     no_changelog: Annotated[
         bool, typer.Option("--no-changelog", help="Skip CHANGELOG.md update")
     ] = False,
+    notes_file: Annotated[
+        Path | None,
+        typer.Option("--notes-file", help="Load pre-drafted notes JSON (from `release-kit draft --output`); skips LLM call"),
+    ] = None,
 ) -> None:
     """Run the full release flow: preflight → LLM notes → review → tag → push → GH release."""
     if level not in {"patch", "minor", "major"}:
@@ -66,24 +70,33 @@ def cmd_release(
     typer.echo(f"==> Bumping {plan.current} → {plan.new} ({level})")
     typer.echo(f"==> {git.commit_count(commits)} commits since {plan.previous_tag or '<root>'}")
 
-    model = cfg.model
-    typer.echo(
-        f"==> Drafting notes via {model} (pydantic-ai)…\n"
-        f"    Reasoning models can take 30–60s."
-    )
-    try:
-        drafted = notes.draft_notes(
-            version=plan.new,
-            previous_tag=plan.previous_tag,
-            commits=commits,
-            config=cfg,
-            on_progress=_progress_to_stderr,
+    if notes_file is not None:
+        try:
+            raw = json.loads(notes_file.read_text(encoding="utf-8"))
+            drafted = notes.ReleaseNotes.model_validate(raw)
+        except Exception as exc:  # noqa: BLE001
+            _err(f"failed to load notes file {notes_file}: {exc}")
+            raise typer.Exit(1)
+        typer.echo(f"==> Loaded notes from {notes_file} (skipping LLM call).")
+    else:
+        model = cfg.model
+        typer.echo(
+            f"==> Drafting notes via {model} (pydantic-ai)…\n"
+            f"    Reasoning models can take 30–60s."
         )
-    except Exception as exc:  # noqa: BLE001 — surface any model/transport error
+        try:
+            drafted = notes.draft_notes(
+                version=plan.new,
+                previous_tag=plan.previous_tag,
+                commits=commits,
+                config=cfg,
+                on_progress=_progress_to_stderr,
+            )
+        except Exception as exc:  # noqa: BLE001 — surface any model/transport error
+            sys.stderr.write("\n")
+            _err(f"LLM call failed: {exc}")
+            raise typer.Exit(1)
         sys.stderr.write("\n")
-        _err(f"LLM call failed: {exc}")
-        raise typer.Exit(1)
-    sys.stderr.write("\n")
 
     try:
         final = editor.review(drafted, new_tag=plan.new_tag, previous_tag=plan.previous_tag)
@@ -145,10 +158,15 @@ def cmd_release(
 def cmd_draft(
     since: Annotated[str, typer.Option("--since", help="Previous tag (defaults to last_tag)")] = "",
     version: Annotated[str, typer.Option("--version", help="Version label, e.g. 0.3.0")] = "",
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Save draft JSON to this file instead of stdout"),
+    ] = None,
 ) -> None:
-    """Draft LLM release notes for HEAD vs last tag; print ``{title, body}`` JSON to stdout.
+    """Draft LLM release notes for HEAD vs last tag; print or save ``{title, body}`` JSON.
 
-    Useful for testing prompt or model changes without cutting a real release.
+    Pass the saved file to ``release-kit release --notes-file`` to skip the LLM
+    call when cutting the actual release.
     """
     try:
         root = git.repo_root()
@@ -179,8 +197,12 @@ def cmd_draft(
         raise typer.Exit(1)
     sys.stderr.write("\n")
 
-    json.dump(drafted.model_dump(), sys.stdout)
-    sys.stdout.write("\n")
+    payload = json.dumps(drafted.model_dump(), indent=2) + "\n"
+    if output is not None:
+        output.write_text(payload, encoding="utf-8")
+        typer.echo(f"==> Draft saved to {output}")
+    else:
+        sys.stdout.write(payload)
 
 
 @changelog_app.command("prepend")
@@ -220,21 +242,29 @@ def _init_config(root: Path, *, force: bool, wrote: list, skipped: list) -> None
     cargo = root / "Cargo.toml"
     pkg_json = root / "package.json"
 
+    rk_toml = root / "release-kit.toml"
+
     if pyproject.exists():
         try:
             _inject_into_pyproject(pyproject, project_name)
             wrote.append("pyproject.toml ([tool.release-kit] added)")
+            if rk_toml.exists():
+                rk_toml.unlink()
+                wrote.append("release-kit.toml (removed — pyproject.toml now takes precedence)")
         except Exception as exc:  # noqa: BLE001
             _err(f"could not inject into pyproject.toml: {exc} — falling back to release-kit.toml")
-            _write_release_kit_toml(root / "release-kit.toml", project_name)
+            _write_release_kit_toml(rk_toml, project_name)
             wrote.append("release-kit.toml")
     elif cargo.exists():
         try:
             _inject_into_cargo(cargo, project_name)
             wrote.append("Cargo.toml ([package.metadata.release-kit] added)")
+            if rk_toml.exists():
+                rk_toml.unlink()
+                wrote.append("release-kit.toml (removed — Cargo.toml now takes precedence)")
         except Exception as exc:  # noqa: BLE001
             _err(f"could not inject into Cargo.toml: {exc} — falling back to release-kit.toml")
-            _write_release_kit_toml(root / "release-kit.toml", project_name)
+            _write_release_kit_toml(rk_toml, project_name)
             wrote.append("release-kit.toml")
     elif pkg_json.exists():
         _inject_into_package_json(pkg_json, project_name)
@@ -286,7 +316,7 @@ def _inject_into_pyproject(path: Path, project_name: str) -> None:
     rk = tomlkit.table()
     rk.add("project_name", project_name)
     rk.add("branch", "main")
-    tool.add("release-kit", rk)
+    tool["release-kit"] = rk
     path.write_text(tomlkit.dumps(doc), encoding="utf-8")
 
 
@@ -303,7 +333,7 @@ def _inject_into_cargo(path: Path, project_name: str) -> None:
     rk = tomlkit.table()
     rk.add("project_name", project_name)
     rk.add("branch", "main")
-    meta.add("release-kit", rk)
+    meta["release-kit"] = rk
     path.write_text(tomlkit.dumps(doc), encoding="utf-8")
 
 
