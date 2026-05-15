@@ -17,14 +17,14 @@
 
 # Cut a new release: bump LEVEL (patch|minor|major), update CHANGELOG.md via
 # git-cliff, draft GH release notes via LLM, review in $EDITOR, tag, push,
-# create GH release. Extra flags are forwarded to release-kit cut (e.g. --yes,
+# create GH release. Extra flags are forwarded to release-kit (e.g. --yes,
 # --no-changelog).
 release level *args:
-    @release-kit cut {{level}} {{args}}
+    @release-kit release {{level}} {{args}}
 
 # Alias for `release`.
 tag level *args:
-    @release-kit cut {{level}} {{args}}
+    @release-kit release {{level}} {{args}}
 
 # Regenerate CHANGELOG.md from scratch from git history. Destructive — overwrites
 # the existing file. Use after authoring `cliff.toml` for the first time.
@@ -39,4 +39,4 @@ changelog-preview:
 # Draft release notes for HEAD vs last tag without making any changes. Prints
 # {title, body} JSON to stdout. Useful for prompt iteration.
 notes-dry-run:
-    @release-kit notes
+    @release-kit draft

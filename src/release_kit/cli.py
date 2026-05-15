@@ -33,15 +33,15 @@ def _err(msg: str) -> None:
     typer.echo(f"error: {msg}", err=True)
 
 
-@app.command("cut")
-def cmd_cut(
+@app.command("release")
+def cmd_release(
     level: Annotated[str, typer.Argument(help="patch | minor | major")],
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip the final confirm prompt")] = False,
     no_changelog: Annotated[
         bool, typer.Option("--no-changelog", help="Skip CHANGELOG.md update")
     ] = False,
 ) -> None:
-    """Run the full release flow in the current repo."""
+    """Run the full release flow: preflight → LLM notes → review → tag → push → GH release."""
     if level not in {"patch", "minor", "major"}:
         _err(f"unknown bump level {level!r}; expected patch | minor | major")
         raise typer.Exit(2)
@@ -141,14 +141,14 @@ def cmd_cut(
     typer.echo(f"==> Done. Tag {plan.new_tag} pushed and release created.")
 
 
-@app.command("notes")
-def cmd_notes(
+@app.command("draft")
+def cmd_draft(
     since: Annotated[str, typer.Option("--since", help="Previous tag (defaults to last_tag)")] = "",
     version: Annotated[str, typer.Option("--version", help="Version label, e.g. 0.3.0")] = "",
 ) -> None:
-    """Draft notes for HEAD vs ``--since``; print ``{title, body}`` JSON to stdout.
+    """Draft LLM release notes for HEAD vs last tag; print ``{title, body}`` JSON to stdout.
 
-    Useful for testing prompt changes without cutting a real release.
+    Useful for testing prompt or model changes without cutting a real release.
     """
     try:
         root = git.repo_root()
@@ -200,6 +200,50 @@ def cmd_changelog_prepend(
     typer.echo(f"==> Prepended {version} to {path}")
 
 
+def _init_config(root: Path, *, force: bool, wrote: list, skipped: list) -> None:
+    """Inject release-kit config into the best available manifest, or create release-kit.toml."""
+    from . import config as _config
+
+    # If config is already loadable (and not --force), skip.
+    if not force:
+        try:
+            _config.load(root)
+            skipped.append("config (already present)")
+            return
+        except _config.ConfigError:
+            pass
+
+    project_name = _infer_project_name(root)
+
+    # Prefer injecting into an existing manifest over creating a new file.
+    pyproject = root / "pyproject.toml"
+    cargo = root / "Cargo.toml"
+    pkg_json = root / "package.json"
+
+    if pyproject.exists():
+        try:
+            _inject_into_pyproject(pyproject, project_name)
+            wrote.append("pyproject.toml ([tool.release-kit] added)")
+        except Exception as exc:  # noqa: BLE001
+            _err(f"could not inject into pyproject.toml: {exc} — falling back to release-kit.toml")
+            _write_release_kit_toml(root / "release-kit.toml", project_name)
+            wrote.append("release-kit.toml")
+    elif cargo.exists():
+        try:
+            _inject_into_cargo(cargo, project_name)
+            wrote.append("Cargo.toml ([package.metadata.release-kit] added)")
+        except Exception as exc:  # noqa: BLE001
+            _err(f"could not inject into Cargo.toml: {exc} — falling back to release-kit.toml")
+            _write_release_kit_toml(root / "release-kit.toml", project_name)
+            wrote.append("release-kit.toml")
+    elif pkg_json.exists():
+        _inject_into_package_json(pkg_json, project_name)
+        wrote.append('package.json ("release-kit" key added)')
+    else:
+        _write_release_kit_toml(root / "release-kit.toml", project_name)
+        wrote.append("release-kit.toml")
+
+
 def _infer_project_name(repo_root: Path) -> str:
     """Guess project name from git remote URL or directory name."""
     try:
@@ -224,13 +268,74 @@ def _bundled(filename: str) -> str:
     return Path(str(ref)).read_text(encoding="utf-8")
 
 
+def _rk_config_block(project_name: str) -> dict:
+    return {
+        "project_name": project_name,
+        "branch": "main",
+        # Commented-out keys are omitted here and noted in the output message.
+    }
+
+
+def _inject_into_pyproject(path: Path, project_name: str) -> None:
+    import tomlkit
+    doc = tomlkit.loads(path.read_text(encoding="utf-8"))
+    tool = doc.get("tool")
+    if tool is None:
+        tool = tomlkit.table()
+        doc.add("tool", tool)
+    rk = tomlkit.table()
+    rk.add("project_name", project_name)
+    rk.add("branch", "main")
+    tool.add("release-kit", rk)
+    path.write_text(tomlkit.dumps(doc), encoding="utf-8")
+
+
+def _inject_into_cargo(path: Path, project_name: str) -> None:
+    import tomlkit
+    doc = tomlkit.loads(path.read_text(encoding="utf-8"))
+    pkg = doc.get("package")
+    if pkg is None:
+        raise ValueError("Cargo.toml has no [package] table — is this a workspace root?")
+    meta = pkg.get("metadata")
+    if meta is None:
+        meta = tomlkit.table()
+        pkg.add("metadata", meta)
+    rk = tomlkit.table()
+    rk.add("project_name", project_name)
+    rk.add("branch", "main")
+    meta.add("release-kit", rk)
+    path.write_text(tomlkit.dumps(doc), encoding="utf-8")
+
+
+def _inject_into_package_json(path: Path, project_name: str) -> None:
+    import json as _json
+    data = _json.loads(path.read_text(encoding="utf-8"))
+    data["release-kit"] = {"project_name": project_name, "branch": "main"}
+    path.write_text(_json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def _write_release_kit_toml(path: Path, project_name: str) -> None:
+    path.write_text(
+        f'[release-kit]\nproject_name = "{project_name}"\nbranch = "main"\n'
+        f'# model = "gpt-4o-mini"\n'
+        f'# base_url = ""\n'
+        f'# changelog_path = "CHANGELOG.md"\n'
+        f'# install_command_template = "uv tool install {project_name}={{{{version}}}}"\n',
+        encoding="utf-8",
+    )
+
+
 @app.command("init")
 def cmd_init(
     force: Annotated[bool, typer.Option("--force", "-f", help="Overwrite existing files")] = False,
 ) -> None:
     """Scaffold release-kit files in the current repo.
 
-    Writes ``cliff.toml``, ``release.just``, and ``release-kit.toml`` (if absent).
+    Writes ``cliff.toml`` and ``release.just`` from bundled templates, injects
+    release-kit config into the repo's existing manifest (pyproject.toml,
+    Cargo.toml, or package.json) or creates ``release-kit.toml`` as a fallback,
+    and ensures the ``justfile`` imports ``release.just``.
+
     Safe to re-run — skips files that already exist unless ``--force`` is passed.
     """
     try:
@@ -249,23 +354,8 @@ def cmd_init(
         dest.write_text(_bundled(filename), encoding="utf-8")
         wrote.append(filename)
 
-    # Scaffold release-kit.toml only if no config exists yet.
-    cfg_exists = (root / "release-kit.toml").exists() or (root / "pyproject.toml").exists()
-    if cfg_exists and not force:
-        skipped.append("release-kit.toml")
-    else:
-        project_name = _infer_project_name(root)
-        toml_content = f"""\
-[release-kit]
-project_name = "{project_name}"
-branch = "main"
-# model = "gpt-4o-mini"
-# base_url = ""           # leave empty to use OPENAI_BASE_URL or OpenAI default
-# changelog_path = "CHANGELOG.md"
-# install_command_template = "uv tool install {project_name}=={{version}}"  # only for installable packages
-"""
-        (root / "release-kit.toml").write_text(toml_content, encoding="utf-8")
-        wrote.append("release-kit.toml")
+    # Inject config into the best available manifest.
+    _init_config(root, force=force, wrote=wrote, skipped=skipped)
 
     # Ensure justfile imports release.just.
     justfile = root / "justfile"

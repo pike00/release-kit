@@ -154,11 +154,125 @@ branch = "main"
         config.load(tmp_path)
 
 
-# ── neither source present ─────────────────────────────────────────────────
+# ── Cargo.toml source ─────────────────────────────────────────────────────
 
 
-def test_load_missing_both_files_raises(tmp_path: Path) -> None:
-    with pytest.raises(config.ConfigError, match="no release-kit.toml or pyproject.toml"):
+def test_load_cargo_toml(tmp_path: Path) -> None:
+    write(tmp_path / "Cargo.toml", """\
+[package]
+name = "my-crate"
+description = "A Rust crate"
+version = "0.1.0"
+
+[package.metadata.release-kit]
+branch = "main"
+model = "gpt-4o"
+""")
+    cfg = config.load(tmp_path)
+    assert cfg.project_name == "my-crate"
+    assert cfg.project_description == "A Rust crate"
+    assert cfg.model == "gpt-4o"
+    assert cfg.source_file == tmp_path / "Cargo.toml"
+
+
+def test_cargo_toml_explicit_project_name_overrides_package(tmp_path: Path) -> None:
+    write(tmp_path / "Cargo.toml", """\
+[package]
+name = "my-crate"
+
+[package.metadata.release-kit]
+project_name = "explicit-name"
+""")
+    cfg = config.load(tmp_path)
+    assert cfg.project_name == "explicit-name"
+
+
+def test_cargo_toml_missing_metadata_raises(tmp_path: Path) -> None:
+    write(tmp_path / "Cargo.toml", """\
+[package]
+name = "my-crate"
+""")
+    with pytest.raises(config.ConfigError, match=r"no \[package\.metadata\.release-kit\]"):
+        config.load(tmp_path)
+
+
+# ── package.json source ────────────────────────────────────────────────────
+
+
+def test_load_package_json(tmp_path: Path) -> None:
+    write(tmp_path / "package.json", """\
+{
+  "name": "my-app",
+  "description": "A Node app",
+  "release-kit": {
+    "branch": "main",
+    "model": "gpt-4o"
+  }
+}
+""")
+    cfg = config.load(tmp_path)
+    assert cfg.project_name == "my-app"
+    assert cfg.project_description == "A Node app"
+    assert cfg.model == "gpt-4o"
+    assert cfg.source_file == tmp_path / "package.json"
+
+
+def test_package_json_explicit_project_name_overrides_name(tmp_path: Path) -> None:
+    write(tmp_path / "package.json", """\
+{
+  "name": "@scope/my-app",
+  "release-kit": {
+    "project_name": "my-app"
+  }
+}
+""")
+    cfg = config.load(tmp_path)
+    assert cfg.project_name == "my-app"
+
+
+def test_package_json_missing_release_kit_key_raises(tmp_path: Path) -> None:
+    write(tmp_path / "package.json", '{"name": "my-app"}')
+    with pytest.raises(config.ConfigError, match='"release-kit" key'):
+        config.load(tmp_path)
+
+
+# ── precedence ─────────────────────────────────────────────────────────────
+
+
+def test_pyproject_beats_cargo(tmp_path: Path) -> None:
+    write(tmp_path / "pyproject.toml", """\
+[tool.release-kit]
+project_name = "python-winner"
+""")
+    write(tmp_path / "Cargo.toml", """\
+[package]
+name = "rust-loser"
+
+[package.metadata.release-kit]
+project_name = "rust-loser"
+""")
+    cfg = config.load(tmp_path)
+    assert cfg.project_name == "python-winner"
+
+
+def test_cargo_beats_package_json(tmp_path: Path) -> None:
+    write(tmp_path / "Cargo.toml", """\
+[package]
+name = "rust-winner"
+
+[package.metadata.release-kit]
+project_name = "rust-winner"
+""")
+    write(tmp_path / "package.json", '{"name": "js-loser", "release-kit": {"project_name": "js-loser"}}')
+    cfg = config.load(tmp_path)
+    assert cfg.project_name == "rust-winner"
+
+
+# ── no manifest ────────────────────────────────────────────────────────────
+
+
+def test_load_missing_all_manifests_raises(tmp_path: Path) -> None:
+    with pytest.raises(config.ConfigError, match="no release-kit config found"):
         config.load(tmp_path)
 
 
