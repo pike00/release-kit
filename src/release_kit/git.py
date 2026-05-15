@@ -31,33 +31,37 @@ def repo_root(start: Path | None = None) -> Path:
     return Path(_run(["git", "rev-parse", "--show-toplevel"], cwd=cwd))
 
 
-def preflight(root: Path, required_cli: list[str] | None = None) -> None:
+def preflight(
+    root: Path,
+    required_cli: list[str] | None = None,
+    branch: str = "main",
+) -> None:
     """Verify cleanliness and tooling before mutating anything.
 
     Checks:
-      - on branch ``main``
+      - on the configured release branch (default ``main``)
       - clean working tree (no unstaged or staged changes)
-      - local main matches origin/main after a fetch
+      - local branch matches origin/<branch> after a fetch
       - every CLI in ``required_cli`` resolves on ``$PATH``
     """
-    branch = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root)
-    if branch != "main":
-        raise GitError(f"must be on main (currently on {branch!r})")
+    current = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root)
+    if current != branch:
+        raise GitError(f"must be on {branch} (currently on {current!r})")
 
     if _run(["git", "status", "--porcelain"], cwd=root):
         raise GitError("working tree is dirty; commit or stash first")
 
-    _run(["git", "fetch", "--quiet", "--prune", "--prune-tags", "--tags", "origin", "main"],
+    _run(["git", "fetch", "--quiet", "--prune", "--prune-tags", "--tags", "origin", branch],
          cwd=root)
     # Best-effort tag push; non-FF rejections are fine and silenced.
     subprocess.run(["git", "push", "--quiet", "--tags", "origin"], cwd=root,
                    capture_output=True, check=False)
 
     local_sha = _run(["git", "rev-parse", "HEAD"], cwd=root)
-    remote_sha = _run(["git", "rev-parse", "origin/main"], cwd=root)
+    remote_sha = _run(["git", "rev-parse", f"origin/{branch}"], cwd=root)
     if local_sha != remote_sha:
         raise GitError(
-            f"local main ({local_sha[:8]}) is not in sync with origin/main "
+            f"local {branch} ({local_sha[:8]}) is not in sync with origin/{branch} "
             f"({remote_sha[:8]}); pull/rebase + push first"
         )
 

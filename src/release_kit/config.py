@@ -30,6 +30,7 @@ class ProjectConfig(BaseModel):
     litellm_model: str = "deepseek-v4-pro-cloud"
     reasoning_effort: ReasoningEffort = "low"
     changelog_path: str = "CHANGELOG.md"
+    branch: str = "main"
 
     @model_validator(mode="after")
     def _check_install_template(self) -> "ProjectConfig":
@@ -76,4 +77,5 @@ def load(repo_root: Path) -> ProjectConfig:
         litellm_model=tool_cfg.get("litellm_model", "deepseek-v4-pro-cloud"),
         reasoning_effort=tool_cfg.get("reasoning_effort", "low"),
         changelog_path=tool_cfg.get("changelog_path", "CHANGELOG.md"),
+        branch=tool_cfg.get("branch", "main"),
     )

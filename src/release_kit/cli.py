@@ -52,7 +52,7 @@ def cmd_cut(
         _err(str(exc)); raise typer.Exit(1)
 
     try:
-        git.preflight(root, required_cli=["gh", "git"])
+        git.preflight(root, required_cli=["gh", "git"], branch=cfg.branch)
         plan = git.plan_bump(root, level)  # type: ignore[arg-type]
         commits = git.collect_commits(root, plan.log_range)
     except git.GitError as exc:
@@ -127,7 +127,7 @@ def cmd_cut(
             tag=plan.new_tag,
             title=final.title,
             body=final.body,
-            target="main",
+            target=cfg.branch,
             verify_tag=False,
         )
     except github.GitHubError as exc:

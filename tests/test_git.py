@@ -83,6 +83,30 @@ def test_preflight_rejects_non_main(tmp_git_repo: Path) -> None:
         gitmod.preflight(tmp_git_repo)
 
 
+def test_preflight_honors_custom_branch(tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """preflight with branch='master' should reject 'main' and accept 'master'."""
+    def fake_run(args: list[str], cwd: Path) -> str:
+        if args[:3] == ["git", "rev-parse", "--abbrev-ref"]:
+            return "master"
+        if args[:2] == ["git", "status"]:
+            return ""
+        if args[:3] == ["git", "rev-parse", "HEAD"]:
+            return "abc"
+        if args[:3] == ["git", "rev-parse", "origin/master"]:
+            return "abc"
+        return ""
+
+    monkeypatch.setattr(gitmod, "_run", fake_run)
+    # Should NOT raise — matching branch.
+    gitmod.preflight(tmp_git_repo, branch="master")
+
+
+def test_preflight_rejects_main_when_branch_is_master(tmp_git_repo: Path) -> None:
+    # tmp_git_repo defaults to 'main'; with branch='master' we should reject.
+    with pytest.raises(gitmod.GitError, match="must be on master"):
+        gitmod.preflight(tmp_git_repo, branch="master")
+
+
 def test_preflight_rejects_dirty_tree(tmp_git_repo: Path) -> None:
     (tmp_git_repo / "dirty.txt").write_text("x\n", encoding="utf-8")
     with pytest.raises(gitmod.GitError, match="dirty"):

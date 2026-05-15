@@ -47,6 +47,10 @@ reasoning_effort = "low"           # low | medium | high
 
 # Set to "" to skip CHANGELOG management.
 changelog_path = "CHANGELOG.md"
+
+# Release branch — preflight enforces "currently on this branch" and the
+# GH release is targeted at it. Default "main".
+branch = "main"
 ```
 
 ## Environment
