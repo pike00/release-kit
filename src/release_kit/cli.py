@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib.resources
 import json
 import os
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -196,6 +198,111 @@ def cmd_changelog_prepend(
     except ValueError as exc:
         _err(str(exc)); raise typer.Exit(1)
     typer.echo(f"==> Prepended {version} to {path}")
+
+
+def _infer_project_name(repo_root: Path) -> str:
+    """Guess project name from git remote URL or directory name."""
+    try:
+        result = subprocess.run(
+            ["git", "remote", "get-url", "origin"],
+            cwd=repo_root, capture_output=True, text=True, check=False,
+        )
+        if result.returncode == 0:
+            url = result.stdout.strip().rstrip("/")
+            name = url.split("/")[-1]
+            if name.endswith(".git"):
+                name = name[:-4]
+            if name:
+                return name
+    except Exception:  # noqa: BLE001
+        pass
+    return repo_root.name
+
+
+def _bundled(filename: str) -> str:
+    ref = importlib.resources.files("release_kit").joinpath("templates").joinpath(filename)
+    return Path(str(ref)).read_text(encoding="utf-8")
+
+
+@app.command("init")
+def cmd_init(
+    force: Annotated[bool, typer.Option("--force", "-f", help="Overwrite existing files")] = False,
+) -> None:
+    """Scaffold release-kit files in the current repo.
+
+    Writes ``cliff.toml``, ``release.just``, and ``release-kit.toml`` (if absent).
+    Safe to re-run — skips files that already exist unless ``--force`` is passed.
+    """
+    try:
+        root = git.repo_root()
+    except git.GitError as exc:
+        _err(str(exc)); raise typer.Exit(1)
+
+    wrote: list[str] = []
+    skipped: list[str] = []
+
+    for filename in ("cliff.toml", "release.just"):
+        dest = root / filename
+        if dest.exists() and not force:
+            skipped.append(filename)
+            continue
+        dest.write_text(_bundled(filename), encoding="utf-8")
+        wrote.append(filename)
+
+    # Scaffold release-kit.toml only if no config exists yet.
+    cfg_exists = (root / "release-kit.toml").exists() or (root / "pyproject.toml").exists()
+    if cfg_exists and not force:
+        skipped.append("release-kit.toml")
+    else:
+        project_name = _infer_project_name(root)
+        toml_content = f"""\
+[release-kit]
+project_name = "{project_name}"
+branch = "main"
+# model = "gpt-4o-mini"
+# base_url = ""           # leave empty to use OPENAI_BASE_URL or OpenAI default
+# changelog_path = "CHANGELOG.md"
+# install_command_template = "uv tool install {project_name}=={{version}}"  # only for installable packages
+"""
+        (root / "release-kit.toml").write_text(toml_content, encoding="utf-8")
+        wrote.append("release-kit.toml")
+
+    # Ensure justfile imports release.just.
+    justfile = root / "justfile"
+    import_line = "import 'release.just'"
+    if justfile.exists():
+        content = justfile.read_text(encoding="utf-8")
+        if import_line in content:
+            skipped.append("justfile (import already present)")
+        else:
+            # Prepend the import so it's the first line.
+            justfile.write_text(import_line + "\n\n" + content, encoding="utf-8")
+            wrote.append("justfile (added import)")
+    else:
+        justfile.write_text(
+            f"{import_line}\n\n"
+            "# Add repo-specific recipes below.\n"
+            "# build tag:\n"
+            "#     docker build -t ghcr.io/you/my-app:{{tag}} .\n"
+            "#\n"
+            "# deploy tag:\n"
+            "#     ssh ares 'just -d ~/apps/my-app deploy {{tag}}'\n",
+            encoding="utf-8",
+        )
+        wrote.append("justfile")
+
+    for f in wrote:
+        typer.echo(f"  ✓ wrote     {f}")
+    for f in skipped:
+        typer.echo(f"  - skipped   {f}  (already exists; use --force to overwrite)")
+
+    if not wrote:
+        typer.echo("\nNothing to do.")
+        return
+
+    typer.echo("\nNext steps:")
+    typer.echo("  1. Set OPENAI_API_KEY (or configure base_url in release-kit.toml for a local proxy)")
+    typer.echo("  2. release-kit doctor")
 
 
 @app.command("doctor")
