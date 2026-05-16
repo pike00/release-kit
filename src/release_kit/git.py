@@ -144,21 +144,26 @@ def commit_release_changes(root: Path, tag: str) -> bool:
     Called between the CHANGELOG update and the tag so that the tagged commit
     contains the changelog entry. Returns True if a commit was made.
 
-    Refuses if any dirty file is outside the allowlist (CHANGELOG.md,
-    pyproject.toml, uv.lock) — preflight required a clean tree, so anything
-    unexpected after our own mutations is the consumer's stray edit.
+    Refuses if any dirty file is outside the allowlist of changelog and
+    lock files — preflight required a clean tree, so anything unexpected
+    after our own mutations is the consumer's stray edit.
     """
     status = _run(["git", "status", "--porcelain"], cwd=root)
     if not status:
         return False
 
-    allowed = {"CHANGELOG.md", "pyproject.toml", "uv.lock"}
+    allowed = {
+        "CHANGELOG.md",
+        "pyproject.toml", "uv.lock",
+        "Cargo.toml", "Cargo.lock",
+        "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
+    }
     dirty = {line[3:].strip() for line in status.splitlines()}
     unexpected = dirty - allowed
     if unexpected:
         raise GitError(
             f"unexpected dirty files after CHANGELOG update: {sorted(unexpected)}. "
-            "release-kit only commits CHANGELOG.md / pyproject.toml / uv.lock."
+            "release-kit only auto-commits changelog and lock files."
         )
 
     _run(["git", "add", *sorted(dirty)], cwd=root)

@@ -119,7 +119,7 @@ def test_collect_commits_counts_only_bullet_lines(tmp_git_repo: Path) -> None:
     make_tag(tmp_git_repo, "v0.1.0")
     make_commit(tmp_git_repo, "feat: thing")
     commits = gitmod.collect_commits(tmp_git_repo, "v0.1.0..HEAD")
-    # Body lines (non-bullets) should not inflate the count.
+    # One commit = one bullet prefix; count should be 1.
     assert gitmod.commit_count(commits) == 1
 
 
