@@ -63,19 +63,6 @@ install_command_template = "uv tool install drape=={version}"
     assert cfg.branch == "main"
 
 
-def test_pyproject_litellm_model_back_compat(tmp_path: Path) -> None:
-    """Legacy litellm_model key in pyproject.toml still loads correctly."""
-    write(tmp_path / "pyproject.toml", """\
-[project]
-name = "drape"
-
-[tool.release-kit]
-litellm_model = "deepseek/deepseek-chat"
-""")
-    cfg = config.load(tmp_path)
-    assert cfg.model == "deepseek/deepseek-chat"
-
-
 def test_pyproject_missing_tool_block_raises(tmp_path: Path) -> None:
     write(tmp_path / "pyproject.toml", """\
 [project]
@@ -113,17 +100,6 @@ reasoning_effort = "low"
     assert cfg.model == "gpt-4o"
     assert cfg.install_command_template is None  # optional, omitted
     assert cfg.source_file == tmp_path / "release-kit.toml"
-
-
-def test_release_kit_toml_litellm_model_back_compat(tmp_path: Path) -> None:
-    """Legacy litellm_model key in release-kit.toml still loads correctly."""
-    write(tmp_path / "release-kit.toml", """\
-[release-kit]
-project_name = "docket"
-litellm_model = "deepseek/deepseek-chat"
-""")
-    cfg = config.load(tmp_path)
-    assert cfg.model == "deepseek/deepseek-chat"
 
 
 def test_release_kit_toml_takes_precedence_over_pyproject(tmp_path: Path) -> None:

@@ -9,7 +9,7 @@
 #   uvx git-cliff@latest --output CHANGELOG.md   # backfill the whole repo
 #   uvx git-cliff@latest --tag v0.3.0 --unreleased --prepend CHANGELOG.md
 #
-# release-kit invokes the third form during `release-kit cut`.
+# release-kit invokes the third form during `release-kit release`.
 
 [changelog]
 header = """
@@ -87,9 +87,6 @@ commit_parsers = [
   # Catch-all — anything left lands in Other.
   { message = ".*",                                           group = "Other" },
 ]
-
-# Don't include commits that touched only these paths.
-commit_parsers_skip = []
 
 # Tag regex: any v-prefixed semver, including pre-release suffixes.
 tag_pattern = "v[0-9]+\\.[0-9]+\\.[0-9]+(-[A-Za-z0-9.-]+)?"

@@ -31,6 +31,12 @@ classifiers = [
 [project.scripts]
 release-kit = "release_kit.cli:app"
 
+[project.urls]
+Homepage = "https://github.com/pike00/release-kit"
+Source = "https://github.com/pike00/release-kit"
+Issues = "https://github.com/pike00/release-kit/issues"
+Changelog = "https://github.com/pike00/release-kit/blob/main/CHANGELOG.md"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/release_kit"]
 

@@ -17,7 +17,8 @@ deploy via ``just deploy`` rather than installation by external users.
 
 from __future__ import annotations
 
-import json as _json
+import json
+import re
 import tomllib
 from pathlib import Path
 from typing import Literal
@@ -68,7 +69,7 @@ class ProjectConfig(BaseModel):
     def _check_install_template(self) -> "ProjectConfig":
         if (
             self.install_command_template is not None
-            and "{version}" not in self.install_command_template
+            and not re.search(r"(?<!\{)\{version\}(?!\})", self.install_command_template)
         ):
             raise ValueError(
                 "install_command_template must contain the literal '{version}' placeholder"
@@ -88,7 +89,7 @@ def _build(cfg: dict, *, name: str, description: str, source_file: Path) -> Proj
         install_command_template=cfg.get("install_command_template"),
         voice_notes=cfg.get("voice_notes", ""),
         extra_instructions=cfg.get("extra_instructions", ""),
-        model=cfg.get("model") or cfg.get("litellm_model", "gpt-4o-mini"),
+        model=cfg.get("model", "gpt-4o-mini"),
         base_url=cfg.get("base_url", ""),
         reasoning_effort=cfg.get("reasoning_effort", "low"),
         changelog_path=cfg.get("changelog_path", "CHANGELOG.md"),
@@ -137,7 +138,7 @@ def _from_cargo_toml(path: Path) -> ProjectConfig:
 
 
 def _from_package_json(path: Path) -> ProjectConfig:
-    data = _json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
     cfg = data.get("release-kit", {})
     if not cfg:
         raise ConfigError(f"{path} has no \"release-kit\" key")

@@ -1,3 +1,5 @@
 """release-kit: personal release manager with LLM-drafted notes."""
 
-__version__ = "0.1.0"
+from importlib.metadata import version as _version
+
+__version__ = _version("release-kit")
