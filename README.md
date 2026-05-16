@@ -121,11 +121,15 @@ so standard OpenAI tooling that sets it will just work.
 ## CLI
 
 ```
-release-kit release {patch|minor|major}  # full flow
-release-kit draft --since <tag>          # draft notes only, print JSON
-release-kit release --notes-file <file>  # release using pre-drafted notes
-release-kit doctor                       # verify config + tools (non-mutating)
-release-kit changelog prepend ...        # standalone changelog update (legacy)
+release-kit release {patch|minor|major}       # full flow
+release-kit draft --since <tag>              # draft notes only, save JSON
+release-kit release --notes-file <file>      # release using pre-drafted notes
+release-kit doctor                           # verify config + tools (non-mutating)
+release-kit changelog prepend ...            # standalone changelog update (legacy)
+
+# Two-step workflow (draft → review → release):
+release-kit draft --since v0.1.0 > notes.json
+release-kit release patch --notes-file notes.json
 ```
 
 ## What it does

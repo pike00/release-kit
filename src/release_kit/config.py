@@ -23,7 +23,7 @@ import tomllib
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
 ReasoningEffort = Literal["low", "medium", "high"]
 
@@ -62,8 +62,13 @@ class ProjectConfig(BaseModel):
     reasoning_effort: ReasoningEffort = "low"
     changelog_path: str = "CHANGELOG.md"
     branch: str = "main"
-    # Populated by ``load()``; not parsed from disk.
-    source_file: Path | None = None
+
+    # Not part of the config schema — populated by load() after construction.
+    _source_file: Path | None = PrivateAttr(default=None)
+
+    @property
+    def source_file(self) -> Path | None:
+        return self._source_file
 
     @model_validator(mode="after")
     def _check_install_template(self) -> "ProjectConfig":
@@ -83,7 +88,7 @@ class ConfigError(Exception):
 
 def _build(cfg: dict, *, name: str, description: str, source_file: Path) -> ProjectConfig:
     """Construct a ProjectConfig from a flat cfg dict plus caller-resolved name/description."""
-    return ProjectConfig(
+    obj = ProjectConfig(
         project_name=name,
         project_description=cfg.get("project_description") or description,
         install_command_template=cfg.get("install_command_template"),
@@ -94,8 +99,9 @@ def _build(cfg: dict, *, name: str, description: str, source_file: Path) -> Proj
         reasoning_effort=cfg.get("reasoning_effort", "low"),
         changelog_path=cfg.get("changelog_path", "CHANGELOG.md"),
         branch=cfg.get("branch", "main"),
-        source_file=source_file,
     )
+    obj._source_file = source_file
+    return obj
 
 
 def _from_release_kit_toml(path: Path) -> ProjectConfig:

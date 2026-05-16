@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.resources
 import json
-import os
 import subprocess
 import sys
 from datetime import date
@@ -25,7 +24,7 @@ app.add_typer(changelog_app, name="changelog")
 
 
 def _progress_to_stderr(elapsed: int) -> None:
-    sys.stderr.write(f"\r    elapsed: {elapsed}s…  ")
+    sys.stderr.write(f"\r    elapsed: {elapsed}s...  ")
     sys.stderr.flush()
 
 
@@ -451,12 +450,8 @@ def cmd_doctor() -> None:
     typer.echo(f"  project_name:    {cfg.project_name}")
     typer.echo(f"  branch:          {cfg.branch}")
     typer.echo(f"  model:           {cfg.model}")
-    base_url_display = (
-        cfg.base_url
-        or os.environ.get("OPENAI_BASE_URL")
-        or "<SDK default — https://api.openai.com/v1>"
-    )
-    typer.echo(f"  base_url:        {base_url_display}")
+    resolved_url = notes._resolve_base_url(cfg)
+    typer.echo(f"  base_url:        {resolved_url or '<SDK default — https://api.openai.com/v1>'}")
     typer.echo(f"  changelog_path:  {cfg.changelog_path}")
     typer.echo(
         f"  install command: "

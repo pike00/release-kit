@@ -53,10 +53,9 @@ _INSTALL_BLOCK_TEMPLATE = """\
         {install_command}
 """
 
-_DEFAULT_VOICE = (
-    "precise, factual, no marketing language, no emoji, no exclamation points. "
-    "Write as if reviewers from a security-minded shop will read it."
-)
+_DEFAULT_VOICE = "precise, factual, no marketing language, no emoji, no exclamation points"
+
+_EXTRA_INSTRUCTIONS_LIMIT = 4096
 
 
 class ReleaseNotes(BaseModel):
@@ -84,6 +83,11 @@ def render_system_prompt(config: ProjectConfig, version: str) -> str:
     description_clause = f" — {desc}" if desc else ""
     voice = config.voice_notes.strip() or _DEFAULT_VOICE
     extra = config.extra_instructions.strip()
+    if len(extra) > _EXTRA_INSTRUCTIONS_LIMIT:
+        raise ValueError(
+            f"extra_instructions exceeds {_EXTRA_INSTRUCTIONS_LIMIT} characters "
+            f"({len(extra)}); truncate before calling release-kit"
+        )
     extra_block = f"\n\nAdditional instructions:\n{extra}\n" if extra else ""
 
     if config.install_command_template:

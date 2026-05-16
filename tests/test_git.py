@@ -115,12 +115,13 @@ def test_preflight_rejects_dirty_tree(tmp_git_repo: Path) -> None:
         gitmod.preflight(tmp_git_repo)
 
 
-def test_collect_commits_counts_only_bullet_lines(tmp_git_repo: Path) -> None:
+def test_collect_commits_counts_commits(tmp_git_repo: Path) -> None:
     make_tag(tmp_git_repo, "v0.1.0")
-    make_commit(tmp_git_repo, "feat: thing")
+    make_commit(tmp_git_repo, "feat: thing\n\nsome body text\nthat spans lines")
+    make_commit(tmp_git_repo, "fix: another")
     commits = gitmod.collect_commits(tmp_git_repo, "v0.1.0..HEAD")
-    # One commit = one bullet prefix; count should be 1.
-    assert gitmod.commit_count(commits) == 1
+    # Two commits → count is 2, regardless of body line count.
+    assert gitmod.commit_count(commits) == 2
 
 
 # --- commit_release_changes ---
@@ -130,7 +131,9 @@ def test_commit_release_changes_no_dirty_files(tmp_git_repo: Path) -> None:
     assert result is False
 
 
-def test_commit_release_changes_allowed_files(tmp_git_repo: Path) -> None:
+def test_commit_release_changes_allowed_files(
+    tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     (tmp_git_repo / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
 
     calls: list[list[str]] = []
@@ -141,13 +144,8 @@ def test_commit_release_changes_allowed_files(tmp_git_repo: Path) -> None:
             return "M  CHANGELOG.md"
         return ""
 
-    import release_kit.git as gitmod_mod
-    original = gitmod_mod._run
-    gitmod_mod._run = fake_run  # type: ignore[assignment]
-    try:
-        result = gitmod.commit_release_changes(tmp_git_repo, "v0.3.0")
-    finally:
-        gitmod_mod._run = original
+    monkeypatch.setattr(gitmod, "_run", fake_run)
+    result = gitmod.commit_release_changes(tmp_git_repo, "v0.3.0")
     assert result is True
     # add + commit + push were called
     assert any(args[:2] == ["git", "add"] for args in calls)
@@ -170,7 +168,7 @@ def test_commit_release_changes_unexpected_files_raises(
 
 # --- create_and_push_tag ---
 
-def test_create_and_push_tag(tmp_git_repo: Path) -> None:
+def test_create_and_push_tag(tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """create_and_push_tag via monkeypatched _run — avoids needing a real remote."""
     calls: list[list[str]] = []
 
@@ -178,13 +176,8 @@ def test_create_and_push_tag(tmp_git_repo: Path) -> None:
         calls.append(args)
         return ""
 
-    import release_kit.git as gitmod_mod
-    original = gitmod_mod._run
-    gitmod_mod._run = fake_run  # type: ignore[assignment]
-    try:
-        gitmod.create_and_push_tag(tmp_git_repo, "v0.3.0", "chore(release): v0.3.0")
-    finally:
-        gitmod_mod._run = original
+    monkeypatch.setattr(gitmod, "_run", fake_run)
+    gitmod.create_and_push_tag(tmp_git_repo, "v0.3.0", "chore(release): v0.3.0")
 
     assert any(args[:3] == ["git", "tag", "-a"] for args in calls)
     assert any("push" in args and "v0.3.0" in args for args in calls)
