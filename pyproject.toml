@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "release-kit"
 version = "0.1.0"
-description = "Personal release manager: preflight, LLM-drafted notes, tag, push, GitHub release, CHANGELOG"
+description = "Release manager: preflight, LLM-drafted notes, tag, push, GitHub release, CHANGELOG"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.14"
