@@ -239,7 +239,7 @@ name = "rust-winner"
 [package.metadata.release-kit]
 project_name = "rust-winner"
 """)
-    write(tmp_path / "package.json", '{"name": "js-loser", "release-kit": {"project_name": "js-loser"}}')
+    write(tmp_path / "package.json", '{"name": "js-loser", "release-kit": {"project_name": "js-loser"}}')  # noqa: E501
     cfg = config.load(tmp_path)
     assert cfg.project_name == "rust-winner"
 

@@ -62,4 +62,3 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
-ignore = ["E702"]  # intentional: compact _err(...); raise typer.Exit(1) handlers

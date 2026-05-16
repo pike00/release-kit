@@ -52,8 +52,6 @@ def test_create_release_cleans_up_notes_file(
     import subprocess
     captured_path: list[Path] = []
 
-    original_run = subprocess.run
-
     def spy_run(cmd: list[str], **kwargs: object) -> MagicMock:
         # Capture the --notes-file path from the gh command.
         for i, arg in enumerate(cmd):

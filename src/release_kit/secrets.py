@@ -3,9 +3,9 @@
 Resolution order:
   1. ``$OPENAI_API_KEY`` (standard; read by the OpenAI SDK automatically)
   2. ``$LITELLM_MASTER_KEY`` (back-compat for LiteLLM proxy setups)
-  3. Homelab sops auto-decrypt — shells out to ``just secrets sopsx`` in
-     ``$HOMELAB_REPO`` (default ``~/Documents/Homelab``). Skipped silently
-     when the homelab repo is not present.
+  3. Personal sops auto-decrypt (opt-in) — set ``RELEASE_KIT_HOMELAB_BOOTSTRAP=1``
+     to enable; shells out to ``just secrets sopsx`` in ``$HOMELAB_REPO``
+     (default ``~/Documents/Homelab``). Skipped unless the env var is set.
 """
 
 from __future__ import annotations
@@ -22,14 +22,20 @@ class SecretError(Exception):
 def get_api_key() -> str:
     """Return the bearer token for the configured LLM endpoint.
 
-    Tries OPENAI_API_KEY and LITELLM_MASTER_KEY first so that any
-    OpenAI-compatible provider works by setting the standard env var.
-    Falls back to homelab sops auto-decrypt only when the homelab repo
-    is present on disk.
+    Tries OPENAI_API_KEY and LITELLM_MASTER_KEY first. If neither is set and
+    RELEASE_KIT_HOMELAB_BOOTSTRAP=1 is not in the environment, raises
+    SecretError with a clear message. The sops bootstrap is a personal
+    escape hatch; it is off by default.
     """
     for var in ("OPENAI_API_KEY", "LITELLM_MASTER_KEY"):
         if key := os.environ.get(var):
             return key
+
+    if not os.environ.get("RELEASE_KIT_HOMELAB_BOOTSTRAP"):
+        raise SecretError(
+            "No API key found. Set OPENAI_API_KEY=<your-key> "
+            "(or LITELLM_MASTER_KEY for a LiteLLM proxy)."
+        )
 
     homelab = Path(os.environ.get("HOMELAB_REPO", str(Path.home() / "Documents" / "Homelab")))
     justfile = homelab / "justfile"
@@ -37,9 +43,8 @@ def get_api_key() -> str:
 
     if not justfile.exists() or not sops_file.exists():
         raise SecretError(
-            "No API key found. Set OPENAI_API_KEY=<your-key> (or LITELLM_MASTER_KEY "
-            "for a LiteLLM proxy). "
-            f"Homelab sops bootstrap also failed: {sops_file} not present."
+            "No API key found. Set OPENAI_API_KEY=<your-key> "
+            "(or LITELLM_MASTER_KEY for a LiteLLM proxy)."
         )
 
     try:
@@ -60,9 +65,6 @@ def get_api_key() -> str:
 
     raise SecretError(
         "LITELLM_MASTER_KEY not found in decrypted sops output. "
-        "Set OPENAI_API_KEY=<your-key> to skip homelab bootstrap."
+        "Set OPENAI_API_KEY=<your-key> directly."
     )
 
-
-# Back-compat alias.
-get_litellm_key = get_api_key

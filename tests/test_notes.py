@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from release_kit import notes, secrets
+from release_kit import notes
 from release_kit.config import ProjectConfig
 
 

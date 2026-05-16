@@ -83,10 +83,6 @@ def resolve_config(repo_root: Path) -> Path:
     )
 
 
-# Back-compat alias for any older callers.
-ensure_config = resolve_config
-
-
 def update_changelog(repo_root: Path, *, version: str, path: Path | None = None) -> Path:
     """Prepend the unreleased section under ``version`` to ``CHANGELOG.md``.
 

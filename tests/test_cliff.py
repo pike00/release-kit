@@ -10,6 +10,10 @@ import pytest
 from release_kit import cliff
 
 
+def _which_cliff(name: str) -> str | None:
+    return "/usr/bin/git-cliff" if name == "git-cliff" else None
+
+
 def test_resolve_config_prefers_local(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     local = tmp_path / "cliff.toml"
     local.write_text("[changelog]\nbody = 'local'\n", encoding="utf-8")
@@ -59,7 +63,7 @@ def test_resolve_config_falls_back_to_bundled(
 # --- _resolve_cmd ---
 
 def test_resolve_cmd_prefers_git_cliff(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/git-cliff" if name == "git-cliff" else None)
+    monkeypatch.setattr(shutil, "which", _which_cliff)
     assert cliff._resolve_cmd() == ["git-cliff"]
 
 
@@ -87,7 +91,7 @@ def _proc(returncode: int, stderr: str = "", stdout: str = "") -> MagicMock:
 def test_update_changelog_success(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/git-cliff" if name == "git-cliff" else None)
+    monkeypatch.setattr(shutil, "which", _which_cliff)
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: _proc(0))
     result = cliff.update_changelog(tmp_path, version="v0.3.0")
     assert result == tmp_path / "CHANGELOG.md"
@@ -97,7 +101,7 @@ def test_update_changelog_custom_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     custom = tmp_path / "docs" / "CHANGES.md"
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/git-cliff" if name == "git-cliff" else None)
+    monkeypatch.setattr(shutil, "which", _which_cliff)
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: _proc(0))
     result = cliff.update_changelog(tmp_path, version="v0.3.0", path=custom)
     assert result == custom
@@ -106,7 +110,7 @@ def test_update_changelog_custom_path(
 def test_update_changelog_failure_raises(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/git-cliff" if name == "git-cliff" else None)
+    monkeypatch.setattr(shutil, "which", _which_cliff)
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: _proc(1, stderr="cliff error"))
     with pytest.raises(cliff.CliffError, match="cliff error"):
         cliff.update_changelog(tmp_path, version="v0.3.0")
@@ -115,7 +119,7 @@ def test_update_changelog_failure_raises(
 def test_update_changelog_failure_uses_stdout_when_no_stderr(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/git-cliff" if name == "git-cliff" else None)
+    monkeypatch.setattr(shutil, "which", _which_cliff)
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: _proc(1, stdout="from stdout"))
     with pytest.raises(cliff.CliffError, match="from stdout"):
         cliff.update_changelog(tmp_path, version="v0.3.0")
@@ -124,14 +128,14 @@ def test_update_changelog_failure_uses_stdout_when_no_stderr(
 # --- backfill ---
 
 def test_backfill_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/git-cliff" if name == "git-cliff" else None)
+    monkeypatch.setattr(shutil, "which", _which_cliff)
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: _proc(0))
     result = cliff.backfill(tmp_path)
     assert result == tmp_path / "CHANGELOG.md"
 
 
 def test_backfill_failure_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/git-cliff" if name == "git-cliff" else None)
+    monkeypatch.setattr(shutil, "which", _which_cliff)
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: _proc(1, stderr="backfill failed"))
     with pytest.raises(cliff.CliffError, match="backfill failed"):
         cliff.backfill(tmp_path)

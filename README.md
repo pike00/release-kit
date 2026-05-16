@@ -5,8 +5,13 @@
 Opinionated release CLI for solo-developer git repos. Cuts a release from the
 current repo: preflight, mechanical `CHANGELOG.md` update via
 [`git-cliff`](https://git-cliff.org/), LLM-drafted GH release narrative via
-any OpenAI-compatible endpoint (pydantic-ai), `$EDITOR` review, commit, tag,
-push, `gh release create`.
+any OpenAI-compatible endpoint, `$EDITOR` review, commit, tag, push,
+`gh release create`.
+
+**Provider support:** the LLM call uses the OpenAI-compatible API exclusively.
+To use Anthropic, Google, or other providers, route them through a
+[LiteLLM proxy](https://docs.litellm.ai/docs/proxy/quick_start) and point
+`base_url` at it.
 
 The two surfaces serve different readers:
 - **`CHANGELOG.md`** — mechanical, commits → grouped sections per `cliff.toml`,
@@ -46,10 +51,15 @@ voice_notes = "precise, factual, no marketing language, no emoji, no exclamation
 # extra_instructions = "..."
 
 # Model and endpoint. Defaults: gpt-4o-mini against OPENAI_BASE_URL (or
-# https://api.openai.com/v1 if not set). Any OpenAI-compatible string works.
-model = "gpt-4o-mini"              # or deepseek/deepseek-chat, claude-3-5-haiku, …
-# base_url = "http://localhost:4000"  # point at a local LiteLLM proxy if desired
-reasoning_effort = "low"           # low | medium | high (ignored by non-reasoning models)
+# https://api.openai.com/v1 if not set). Must be an OpenAI-compatible model
+# string. To use Anthropic/Google/etc., route via a LiteLLM proxy and set
+# base_url + the provider's model name (e.g. "anthropic/claude-sonnet-4-5").
+model = "gpt-4o-mini"
+# base_url = "http://localhost:4000"  # LiteLLM proxy or any OpenAI-compatible endpoint
+
+# OpenAI reasoning models only (o1, o3, o4-mini, deepseek-r1, …).
+# Silently ignored for standard chat models and non-OpenAI providers.
+reasoning_effort = "low"           # low | medium | high
 
 # Set to "" to skip CHANGELOG management.
 changelog_path = "CHANGELOG.md"
@@ -62,8 +72,8 @@ changelog_path = "CHANGELOG.md"
 install_command_template = "uv tool install mypackage=={version}"
 # project_name / project_description fall back to [project].name / .description
 voice_notes = "..."
-model = "gpt-4o-mini"
-reasoning_effort = "low"
+model = "gpt-4o-mini"              # OpenAI-compatible; use LiteLLM proxy for other providers
+reasoning_effort = "low"           # reasoning models only; ignored otherwise
 changelog_path = "CHANGELOG.md"
 branch = "main"
 ```
@@ -99,10 +109,7 @@ OPENAI_BASE_URL      # API base URL; default: https://api.openai.com/v1
                      # set to http://localhost:4000 for a local LiteLLM proxy
 OPENAI_MODEL         # overrides [release-kit].model when set
 
-# Back-compat aliases (still honoured, prefer the OPENAI_* names above):
-LITELLM_MASTER_KEY   # → OPENAI_API_KEY
-LITELLM_URL          # → OPENAI_BASE_URL
-LITELLM_MODEL        # → OPENAI_MODEL
+LITELLM_MASTER_KEY   # back-compat alias for OPENAI_API_KEY (still honoured)
 
 RELEASE_KIT_TEMPLATES_DIR   # directory containing a custom cliff.toml;
                              # falls back to the bundled default when unset
@@ -114,15 +121,16 @@ so standard OpenAI tooling that sets it will just work.
 ## CLI
 
 ```
-release-kit cut {patch|minor|major}      # full flow
-release-kit notes --since <tag>          # just draft notes, print JSON
+release-kit release {patch|minor|major}  # full flow
+release-kit draft --since <tag>          # draft notes only, print JSON
+release-kit release --notes-file <file>  # release using pre-drafted notes
 release-kit doctor                       # verify config + tools (non-mutating)
 release-kit changelog prepend ...        # standalone changelog update (legacy)
 ```
 
 ## What it does
 
-`release-kit cut patch` in a consumer repo:
+`release-kit release patch` in a consumer repo:
 
 1. Preflight: on `main` (or `master`), clean tree, in sync with `origin`, required CLIs present.
 2. Compute next version by bumping the latest semver tag.

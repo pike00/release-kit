@@ -33,39 +33,43 @@ def _err(msg: str) -> None:
     typer.echo(f"error: {msg}", err=True)
 
 
+def _die(msg: str, code: int = 1) -> None:
+    _err(msg)
+    raise typer.Exit(code)
+
+
 @app.command("release")
 def cmd_release(
-    level: Annotated[str, typer.Argument(help="patch | minor | major")],
+    level: Annotated[git.BumpLevel, typer.Argument(help="patch | minor | major")],
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip the final confirm prompt")] = False,
     no_changelog: Annotated[
         bool, typer.Option("--no-changelog", help="Skip CHANGELOG.md update")
     ] = False,
     notes_file: Annotated[
         Path | None,
-        typer.Option("--notes-file", help="Load pre-drafted notes JSON (from `release-kit draft --output`); skips LLM call"),
+        typer.Option(
+            "--notes-file",
+            help="Pre-drafted notes JSON from `release-kit draft --output`; skips LLM call",
+        ),
     ] = None,
 ) -> None:
     """Run the full release flow: preflight → LLM notes → review → tag → push → GH release."""
-    if level not in {"patch", "minor", "major"}:
-        _err(f"unknown bump level {level!r}; expected patch | minor | major")
-        raise typer.Exit(2)
-
     try:
         root = git.repo_root()
     except git.GitError as exc:
-        _err(str(exc)); raise typer.Exit(1)
+        _die(str(exc))
 
     try:
         cfg = config.load(root)
     except config.ConfigError as exc:
-        _err(str(exc)); raise typer.Exit(1)
+        _die(str(exc))
 
     try:
         git.preflight(root, required_cli=["gh", "git"], branch=cfg.branch)
-        plan = git.plan_bump(root, level)  # type: ignore[arg-type]
+        plan = git.plan_bump(root, level)
         commits = git.collect_commits(root, plan.log_range)
     except git.GitError as exc:
-        _err(str(exc)); raise typer.Exit(1)
+        _die(str(exc))
 
     typer.echo(f"==> Bumping {plan.current} → {plan.new} ({level})")
     typer.echo(f"==> {git.commit_count(commits)} commits since {plan.previous_tag or '<root>'}")
@@ -75,8 +79,7 @@ def cmd_release(
             raw = json.loads(notes_file.read_text(encoding="utf-8"))
             drafted = notes.ReleaseNotes.model_validate(raw)
         except Exception as exc:  # noqa: BLE001
-            _err(f"failed to load notes file {notes_file}: {exc}")
-            raise typer.Exit(1)
+            _die(f"failed to load notes file {notes_file}: {exc}")
         typer.echo(f"==> Loaded notes from {notes_file} (skipping LLM call).")
     else:
         model = cfg.model
@@ -94,14 +97,13 @@ def cmd_release(
             )
         except Exception as exc:  # noqa: BLE001 — surface any model/transport error
             sys.stderr.write("\n")
-            _err(f"LLM call failed: {exc}")
-            raise typer.Exit(1)
+            _die(f"LLM call failed: {exc}")
         sys.stderr.write("\n")
 
     try:
         final = editor.review(drafted, new_tag=plan.new_tag, previous_tag=plan.previous_tag)
     except editor.EditorError as exc:
-        _err(str(exc)); raise typer.Exit(1)
+        _die(str(exc))
 
     typer.echo("\n===== TITLE =====")
     typer.echo(final.title)
@@ -137,7 +139,7 @@ def cmd_release(
             typer.echo(f"==> Committed CHANGELOG + pushed (chore(release): {plan.new_tag}).")
         git.create_and_push_tag(root, plan.new_tag, message=final.title)
     except git.GitError as exc:
-        _err(str(exc)); raise typer.Exit(1)
+        _die(str(exc))
 
     try:
         github.create_release(
@@ -149,7 +151,7 @@ def cmd_release(
             verify_tag=False,
         )
     except github.GitHubError as exc:
-        _err(str(exc)); raise typer.Exit(1)
+        _die(str(exc))
 
     typer.echo(f"==> Done. Tag {plan.new_tag} pushed and release created.")
 
@@ -172,14 +174,14 @@ def cmd_draft(
         root = git.repo_root()
         cfg = config.load(root)
     except (git.GitError, config.ConfigError) as exc:
-        _err(str(exc)); raise typer.Exit(1)
+        _die(str(exc))
 
     previous = since or git.last_tag(root)
     log_range = f"{previous}..HEAD" if previous else "HEAD"
     try:
         commits = git.collect_commits(root, log_range)
     except git.GitError as exc:
-        _err(str(exc)); raise typer.Exit(1)
+        _die(str(exc))
 
     if not version:
         # Default: bump patch from the previous tag, just for prompting.
@@ -193,8 +195,7 @@ def cmd_draft(
         )
     except Exception as exc:  # noqa: BLE001
         sys.stderr.write("\n")
-        _err(f"LLM call failed: {exc}")
-        raise typer.Exit(1)
+        _die(f"LLM call failed: {exc}")
     sys.stderr.write("\n")
 
     payload = json.dumps(drafted.model_dump(), indent=2) + "\n"
@@ -218,21 +219,19 @@ def cmd_changelog_prepend(
     try:
         changelog.prepend(path, version, body, release_date)
     except ValueError as exc:
-        _err(str(exc)); raise typer.Exit(1)
+        _die(str(exc))
     typer.echo(f"==> Prepended {version} to {path}")
 
 
 def _init_config(root: Path, *, force: bool, wrote: list, skipped: list) -> None:
     """Inject release-kit config into the best available manifest, or create release-kit.toml."""
-    from . import config as _config
-
     # If config is already loadable (and not --force), skip.
     if not force:
         try:
-            _config.load(root)
+            config.load(root)
             skipped.append("config (already present)")
             return
-        except _config.ConfigError:
+        except config.ConfigError:
             pass
 
     project_name = _infer_project_name(root)
@@ -350,7 +349,7 @@ def _write_release_kit_toml(path: Path, project_name: str) -> None:
         f'# model = "gpt-4o-mini"\n'
         f'# base_url = ""\n'
         f'# changelog_path = "CHANGELOG.md"\n'
-        f'# install_command_template = "uv tool install {project_name}={{{{version}}}}"\n',
+        f'# install_command_template = "uv tool install {project_name}={{version}}"\n',
         encoding="utf-8",
     )
 
@@ -371,7 +370,7 @@ def cmd_init(
     try:
         root = git.repo_root()
     except git.GitError as exc:
-        _err(str(exc)); raise typer.Exit(1)
+        _die(str(exc))
 
     wrote: list[str] = []
     skipped: list[str] = []
@@ -406,7 +405,7 @@ def cmd_init(
             "#     docker build -t ghcr.io/you/my-app:{{tag}} .\n"
             "#\n"
             "# deploy tag:\n"
-            "#     ssh ares 'just -d ~/apps/my-app deploy {{tag}}'\n",
+            "#     ssh user@host 'just -d ~/apps/my-app deploy {{tag}}'\n",
             encoding="utf-8",
         )
         wrote.append("justfile")
@@ -421,7 +420,7 @@ def cmd_init(
         return
 
     typer.echo("\nNext steps:")
-    typer.echo("  1. Set OPENAI_API_KEY (or configure base_url in release-kit.toml for a local proxy)")
+    typer.echo("  1. Set OPENAI_API_KEY (or configure base_url in release-kit.toml for a proxy)")
     typer.echo("  2. release-kit doctor")
 
 
@@ -435,14 +434,12 @@ def cmd_doctor() -> None:
     """
     import shutil  # local import, doctor is a rare path
 
-    from . import cliff
-
     typer.echo("release-kit doctor — repo readiness check\n")
 
     try:
         root = git.repo_root()
     except git.GitError as exc:
-        _err(str(exc)); raise typer.Exit(1)
+        _die(str(exc))
     typer.echo(f"  repo root:       {root}")
 
     try:
@@ -457,7 +454,6 @@ def cmd_doctor() -> None:
     base_url_display = (
         cfg.base_url
         or os.environ.get("OPENAI_BASE_URL")
-        or os.environ.get("LITELLM_URL")
         or "<SDK default — https://api.openai.com/v1>"
     )
     typer.echo(f"  base_url:        {base_url_display}")

@@ -4,9 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
-
 # ── helpers ────────────────────────────────────────────────────────────────
 
 def _write(path: Path, body: str) -> None:
@@ -27,7 +24,8 @@ def test_inject_pyproject_no_tool_table(tmp_path: Path) -> None:
 
 
 def test_inject_pyproject_existing_tool_table(tmp_path: Path) -> None:
-    _write(tmp_path / "pyproject.toml", "[project]\nname = 'myapp'\n\n[tool.ruff]\nselect = ['E']\n")
+    body = "[project]\nname = 'myapp'\n\n[tool.ruff]\nselect = ['E']\n"
+    _write(tmp_path / "pyproject.toml", body)
     from release_kit.cli import _inject_into_pyproject
     _inject_into_pyproject(tmp_path / "pyproject.toml", "myapp")
     import tomllib

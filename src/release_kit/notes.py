@@ -1,4 +1,4 @@
-"""LLM-drafted release notes via pydantic-ai against the homelab LiteLLM proxy."""
+"""LLM-drafted release notes via pydantic-ai against an OpenAI-compatible endpoint."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import os
 import threading
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
@@ -15,9 +14,6 @@ from pydantic_ai.providers.openai import OpenAIProvider
 
 from . import secrets
 from .config import ProjectConfig
-
-if TYPE_CHECKING:
-    pass
 
 # Library-owned skeleton. Per-project hooks (project_name, description,
 # voice_notes, install_command_template, extra_instructions) are
@@ -124,11 +120,7 @@ def _resolve_base_url(config: ProjectConfig) -> str | None:
 
 def _build_agent(config: ProjectConfig, system_prompt: str) -> Agent[None, ReleaseNotes]:
     base_url = _resolve_base_url(config)
-    model_name = (
-        os.environ.get("OPENAI_MODEL")
-        or os.environ.get("LITELLM_MODEL")
-        or config.model
-    )
+    model_name = os.environ.get("OPENAI_MODEL") or config.model
     api_key = secrets.get_api_key()
 
     model = OpenAIChatModel(

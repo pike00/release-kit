@@ -1,7 +1,7 @@
 [release-kit]
 project_name = "release-kit"
 project_description = "Release CLI: git-cliff CHANGELOG + LLM-drafted GH release notes + tag + push."
-model = "deepseek-v4-pro-cloud"
+model = "gpt-4o-mini"
 reasoning_effort = "low"
 changelog_path = "CHANGELOG.md"
 branch = "main"

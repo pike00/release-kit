@@ -54,6 +54,7 @@ def test_get_api_key_sops_subprocess_fails(
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("LITELLM_MASTER_KEY", raising=False)
+    monkeypatch.setenv("RELEASE_KIT_HOMELAB_BOOTSTRAP", "1")
     monkeypatch.setenv("HOMELAB_REPO", str(tmp_path))
     (tmp_path / "justfile").write_text("", encoding="utf-8")
     sops_dir = tmp_path / "ai" / "litellm"
@@ -73,6 +74,7 @@ def test_get_api_key_sops_times_out(
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("LITELLM_MASTER_KEY", raising=False)
+    monkeypatch.setenv("RELEASE_KIT_HOMELAB_BOOTSTRAP", "1")
     monkeypatch.setenv("HOMELAB_REPO", str(tmp_path))
     (tmp_path / "justfile").write_text("", encoding="utf-8")
     sops_dir = tmp_path / "ai" / "litellm"
@@ -92,6 +94,7 @@ def test_get_api_key_sops_key_not_in_output(
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("LITELLM_MASTER_KEY", raising=False)
+    monkeypatch.setenv("RELEASE_KIT_HOMELAB_BOOTSTRAP", "1")
     monkeypatch.setenv("HOMELAB_REPO", str(tmp_path))
     (tmp_path / "justfile").write_text("", encoding="utf-8")
     sops_dir = tmp_path / "ai" / "litellm"
@@ -110,6 +113,7 @@ def test_get_api_key_sops_success(
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("LITELLM_MASTER_KEY", raising=False)
+    monkeypatch.setenv("RELEASE_KIT_HOMELAB_BOOTSTRAP", "1")
     monkeypatch.setenv("HOMELAB_REPO", str(tmp_path))
     (tmp_path / "justfile").write_text("", encoding="utf-8")
     sops_dir = tmp_path / "ai" / "litellm"
@@ -120,7 +124,3 @@ def test_get_api_key_sops_success(
     result.stdout = "SOME_KEY=foo\nLITELLM_MASTER_KEY=sk-from-sops\nOTHER=bar\n"
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: result)
     assert secrets.get_api_key() == "sk-from-sops"
-
-
-def test_get_litellm_key_is_alias() -> None:
-    assert secrets.get_litellm_key is secrets.get_api_key
