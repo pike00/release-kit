@@ -49,3 +49,9 @@ notes-draft:
 # Run `notes-draft` first, then optionally edit release-notes.json, then run this.
 release-from-draft level *args:
     @release-kit release {{level}} --notes-file release-notes.json {{args}}
+
+# Show built versions (git tag history) and the currently-in-production version.
+# Production is resolved per `prod_source` in release-kit.toml — set to
+# `homelab` (reads IMAGE_TAG from a compose .env), `pypi`, `ghcr`, or `none`.
+version *args:
+    @release-kit version {{args}}

@@ -26,6 +26,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
 ReasoningEffort = Literal["low", "medium", "high"]
+ProdSource = Literal["homelab", "pypi", "ghcr", "pages", "none"]
 
 
 class ProjectConfig(BaseModel):
@@ -63,6 +64,41 @@ class ProjectConfig(BaseModel):
     changelog_path: str = "CHANGELOG.md"
     branch: str = "main"
 
+    # Production-version resolution for `release-kit version`. Used to answer
+    # "what tag is currently deployed?" for the running app.
+    prod_source: ProdSource = Field(
+        default="none",
+        description=(
+            "Resolver for the currently-in-production version. "
+            "`homelab` reads IMAGE_TAG from a compose .env file under $HOME/Documents/Homelab/. "
+            "`pypi` queries pypi.org for the latest published version. "
+            "`ghcr` lists GHCR tags (latest by date). "
+            "`pages` is reserved for Cloudflare Pages (not yet wired). "
+            "`none` reports history only."
+        ),
+    )
+    prod_homelab_env: str = Field(
+        default="",
+        description=(
+            "Path under $HOME/Documents/Homelab/ to a compose .env file with "
+            "IMAGE_TAG=<tag>. Required when prod_source = 'homelab'. "
+            'Example: "apps/docket/.env".'
+        ),
+    )
+    prod_pypi_name: str = Field(
+        default="",
+        description=(
+            "PyPI package name. Defaults to project_name when prod_source = 'pypi'."
+        ),
+    )
+    prod_ghcr_image: str = Field(
+        default="",
+        description=(
+            'GHCR image path, e.g. "ghcr.io/pike00/docket-api". '
+            "Required when prod_source = 'ghcr'."
+        ),
+    )
+
     # Not part of the config schema — populated by load() after construction.
     _source_file: Path | None = PrivateAttr(default=None)
 
@@ -99,6 +135,10 @@ def _build(cfg: dict, *, name: str, description: str, source_file: Path) -> Proj
         reasoning_effort=cfg.get("reasoning_effort", "low"),
         changelog_path=cfg.get("changelog_path", "CHANGELOG.md"),
         branch=cfg.get("branch", "main"),
+        prod_source=cfg.get("prod_source", "none"),
+        prod_homelab_env=cfg.get("prod_homelab_env", ""),
+        prod_pypi_name=cfg.get("prod_pypi_name", ""),
+        prod_ghcr_image=cfg.get("prod_ghcr_image", ""),
     )
     obj._source_file = source_file
     return obj

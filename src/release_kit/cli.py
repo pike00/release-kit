@@ -12,7 +12,7 @@ from typing import Annotated
 
 import typer
 
-from . import changelog, cliff, config, editor, git, github, notes
+from . import changelog, cliff, config, editor, git, github, notes, version
 
 app = typer.Typer(
     add_completion=False,
@@ -421,6 +421,79 @@ def cmd_init(
     typer.echo("\nNext steps:")
     typer.echo("  1. Set OPENAI_API_KEY (or configure base_url in release-kit.toml for a proxy)")
     typer.echo("  2. release-kit doctor")
+
+
+@app.command("version")
+def cmd_version(
+    limit: Annotated[
+        int, typer.Option("--limit", "-n", help="Number of historical tags to show", min=1, max=200)
+    ] = 10,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Emit machine-readable JSON instead of a table")
+    ] = False,
+) -> None:
+    """Show built versions (history) and the currently-in-production version.
+
+    History is read from git tags (sorted by creator-date, descending). The
+    production version is resolved per ``prod_source`` in release-kit.toml:
+    ``homelab`` reads IMAGE_TAG from a compose .env file; ``pypi`` queries
+    pypi.org; ``ghcr`` lists registry tags; ``none`` reports history only.
+    """
+    try:
+        root = git.repo_root()
+        cfg = config.load(root)
+    except (git.GitError, config.ConfigError) as exc:
+        _die(str(exc))
+
+    tags = version.list_tags(root, limit=limit)
+    prod = version.resolve_prod(cfg)
+
+    if json_output:
+        payload = {
+            "project": cfg.project_name,
+            "history": [
+                {"tag": t.tag, "date": t.date, "sha": t.short_sha, "is_head": t.is_head}
+                for t in tags
+            ],
+            "prod": {
+                "source": cfg.prod_source,
+                "source_label": prod.source_label,
+                "version": prod.version,
+                "reason": prod.reason or None,
+            },
+        }
+        typer.echo(json.dumps(payload, indent=2))
+        return
+
+    typer.echo(f"release-kit · {cfg.project_name}")
+    typer.echo()
+    typer.echo("─── built versions " + "─" * 40)
+    if not tags:
+        typer.echo("  (no tags yet — run `release-kit release patch` to cut one)")
+    else:
+        prod_tag = prod.version
+        prod_norm = prod_tag.lstrip("v") if prod_tag else ""
+        for entry in tags:
+            head_marker = "  ← HEAD" if entry.is_head else ""
+            tag_norm = entry.tag.lstrip("v")
+            prod_marker = "  ▸ in prod" if prod_tag and tag_norm == prod_norm else ""
+            typer.echo(
+                f"  {entry.tag:<14} {entry.date}  {entry.short_sha}{head_marker}{prod_marker}"
+            )
+
+    typer.echo()
+    typer.echo("─── currently in production " + "─" * 31)
+    if prod.version:
+        typer.echo(f"  {prod.version}")
+        typer.echo(f"  source: {prod.source_label}")
+    else:
+        typer.echo(f"  unknown — {prod.reason}")
+        typer.echo(f"  source: {prod.source_label}")
+
+    typer.echo()
+    typer.echo("─── resolver " + "─" * 46)
+    typer.echo("  history: git tag -l --sort=-creatordate")
+    typer.echo(f"  prod:    {cfg.prod_source}")
 
 
 @app.command("doctor")
